@@ -426,7 +426,7 @@ private fun HamedDriverApp() {
                                         map?.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.newLatLngZoom(LatLng(c.latitude,c.longitude),15.0))
                                         if(DriverLocation.current!=null) requestRoute(c)
                                     },onExclude={
-                                        excludedUntil=excludedUntil+(c.id to (System.currentTimeMillis()+30*60*1000));prefs.edit().putString("excluded_until",JSONObject(excludedUntil.mapValues { e -> e.value.toString() }).toString()).apply();recalculate(setOf(c.id))
+                                        excludedUntil=excludedUntil+(c.id to CourierRules.exclusionUntil(System.currentTimeMillis(),true));prefs.edit().putString("excluded_until",JSONObject(excludedUntil.mapValues { e -> e.value.toString() }).toString()).apply();recalculate(setOf(c.id))
                                     })
                                 }
                             }
