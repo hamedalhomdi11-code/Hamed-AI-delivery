@@ -171,6 +171,12 @@ private fun Header() {
     }
 }
 
+internal fun chooseLocationProvider(hasFineLocation: Boolean, gpsEnabled: Boolean, networkEnabled: Boolean): String? = when {
+    hasFineLocation && gpsEnabled -> LocationManager.GPS_PROVIDER
+    networkEnabled -> LocationManager.NETWORK_PROVIDER
+    else -> null
+}
+
 private object LocationTracker {
     var status by mutableStateOf("لم يبدأ تتبع الموقع")
         private set
@@ -187,11 +193,11 @@ private object LocationTracker {
         val hasFineLocation = ContextCompat.checkSelfPermission(
             context, Manifest.permission.ACCESS_FINE_LOCATION
         ) == PackageManager.PERMISSION_GRANTED
-        val provider = when {
-            hasFineLocation && locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER) -> LocationManager.GPS_PROVIDER
-            locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER) -> LocationManager.NETWORK_PROVIDER
-            else -> null
-        }
+        val provider = chooseLocationProvider(
+            hasFineLocation,
+            locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER),
+            locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)
+        )
         if (provider == null) {
             status = "خدمات الموقع معطلة في الجهاز"
             return
