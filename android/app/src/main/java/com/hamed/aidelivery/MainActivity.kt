@@ -453,7 +453,7 @@ private fun HamedDriverApp() {
                 m.moveCamera(org.maplibre.android.camera.CameraUpdateFactory.newCameraPosition(
                     CameraPosition.Builder(current)
                         .target(LatLng(smoothLatitude.toDouble(),smoothLongitude.toDouble()))
-                        .bearing(((smoothHeading%360f)+360f)%360f.toDouble())
+                        .bearing((((smoothHeading%360f)+360f)%360f).toDouble())
                         .build()
                 ))
             }
