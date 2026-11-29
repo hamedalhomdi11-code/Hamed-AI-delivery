@@ -83,6 +83,8 @@ class LocationTrackingService : Service() {
                     .putString("lon", location.longitude.toString())
                     .putFloat("accuracy", location.accuracy)
                     .putLong("time", location.time)
+                    .putFloat("bearing", if(location.hasBearing()) location.bearing else 0f)
+                    .putBoolean("has_bearing", location.hasBearing())
                     .putBoolean("tracking_active", true)
                     .apply()
                 sendBroadcast(Intent(ACTION_LOCATION).setPackage(packageName)
