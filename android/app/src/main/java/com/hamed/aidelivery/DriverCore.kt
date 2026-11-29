@@ -1,6 +1,7 @@
 package com.hamed.aidelivery
 
 import android.content.Context
+import android.net.Uri
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import kotlinx.coroutines.Dispatchers
@@ -11,6 +12,7 @@ import okhttp3.Request
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 import kotlin.math.*
+import java.net.URLDecoder
 
 data class FoodPlace(val id:String,val name:String,val latitude:Double,val longitude:Double,val kind:String,val cuisine:String="",val openingHours:String="",val deliveryCapable:Boolean=false,val takeawayCapable:Boolean=false)
 data class RiyadhNeighborhood(val id:String,val name:String,val latitude:Double,val longitude:Double,val kind:String)
@@ -231,7 +233,7 @@ object ClusterEngine {
 
 object RiyadhRouter {
     private val client=OkHttpClient.Builder().connectTimeout(12,TimeUnit.SECONDS).readTimeout(25,TimeUnit.SECONDS).build()
-    suspend fun route(fromLat:Double,fromLon:Double,toLat:Double,toLon:Double):RoutePlan=withContext(Dispatchers.IO) {
+    suspend fun route(fromLat:Double,fromLon:Double,toLat:Double,toLon:Double,english:Boolean=false):RoutePlan=withContext(Dispatchers.IO) {
         val url="https://router.project-osrm.org/route/v1/driving/$fromLon,$fromLat;$toLon,$toLat?overview=full&geometries=geojson&steps=true"
         val request=Request.Builder().url(url).header("User-Agent","Hamed-AI-Delivery/0.2").build()
         client.newCall(request).execute().use { response ->
@@ -252,20 +254,24 @@ object RiyadhRouter {
                 val road=step.optString("name").takeIf { it.isNotBlank() }
                 val type=maneuver.optString("type")
                 val modifier=maneuver.optString("modifier")
-                val phrase=when(type) {
-                    "depart" -> "ابدأ السير"
-                    "arrive" -> "وصلت إلى وجهتك"
+                val phrase=if(english) when(type) {
+                    "depart" -> "Head out"; "arrive" -> "You have arrived"
+                    "turn" -> when(modifier) { "left","sharp left","slight left" -> "Turn left"; "right","sharp right","slight right" -> "Turn right"; "uturn" -> "Make a U-turn"; else -> "Change direction" }
+                    "roundabout","rotary" -> "Enter the roundabout"; "merge" -> "Merge onto the road"
+                    "fork" -> if(modifier.contains("left")) "Keep left at the fork" else "Keep right at the fork"
+                    "on ramp" -> "Take the ramp"; "off ramp" -> "Take the exit ramp"
+                    "end of road" -> if(modifier.contains("left")) "Turn left at the end of the road" else "Turn right at the end of the road"
+                    "new name","continue" -> "Continue straight"; else -> "Continue straight"
+                } else when(type) {
+                    "depart" -> "ابدأ السير"; "arrive" -> "وصلت إلى وجهتك"
                     "turn" -> when(modifier) { "left","sharp left","slight left" -> "انعطف يساراً"; "right","sharp right","slight right" -> "انعطف يميناً"; "uturn" -> "استدر للخلف"; else -> "غيّر اتجاهك" }
-                    "roundabout","rotary" -> "ادخل الدوار"
-                    "merge" -> "اندمج مع الطريق"
+                    "roundabout","rotary" -> "ادخل الدوار"; "merge" -> "اندمج مع الطريق"
                     "fork" -> if(modifier.contains("left")) "التزم بالفرع الأيسر" else "التزم بالفرع الأيمن"
-                    "on ramp" -> "اسلك المنحدر"
-                    "off ramp" -> "اخرج من المنحدر"
+                    "on ramp" -> "اسلك المنحدر"; "off ramp" -> "اخرج من المنحدر"
                     "end of road" -> if(modifier.contains("left")) "عند نهاية الطريق انعطف يساراً" else "عند نهاية الطريق انعطف يميناً"
-                    "new name","continue" -> "واصل السير"
-                    else -> "واصل السير"
+                    "new name","continue" -> "واصل السير"; else -> "واصل السير"
                 }
-                val text=if(road!=null && type!="arrive") "$phrase باتجاه $road" else phrase
+                val text=if(road!=null && type!="arrive") phrase+" "+(if(english) "toward " else "باتجاه ")+road else phrase
                 instructions += RouteInstruction(text,lat,lon,nearestRouteIndex(points,lat,lon))
             }
             RoutePlan(points,route.optDouble("distance"),route.optDouble("duration"),instructions)
@@ -273,7 +279,34 @@ object RiyadhRouter {
     }
 }
 
-fun nearestRouteDistance(route:List<Pair<Double,Double>>,lat:Double,lon:Double):Double = route.minOfOrNull { ClusterEngine.distance(lat,lon,it.first,it.second) } ?: Double.MAX_VALUE
+fun nearestRouteDistance(route:List<Pair<Double,Double>>,lat:Double,lon:Double):Double {
+    if(route.isEmpty()) return Double.MAX_VALUE
+    if(route.size==1) return ClusterEngine.distance(lat,lon,route[0].first,route[0].second)
+    val metersPerLat=111320.0
+    val metersPerLon=111320.0*cos(Math.toRadians(lat)).coerceAtLeast(0.01)
+    var best=Double.MAX_VALUE
+    for(i in 0 until route.lastIndex) {
+        val a=route[i]; val b=route[i+1]
+        val ax=(a.second-lon)*metersPerLon; val ay=(a.first-lat)*metersPerLat
+        val bx=(b.second-lon)*metersPerLon; val by=(b.first-lat)*metersPerLat
+        val dx=bx-ax; val dy=by-ay; val denom=dx*dx+dy*dy
+        val t=if(denom<0.001) 0.0 else (-(ax*dx+ay*dy)/denom).coerceIn(0.0,1.0)
+        val px=ax+t*dx; val py=ay+t*dy
+        best=min(best,sqrt(px*px+py*py))
+    }
+    return best
+}
+
+fun routeBearing(route:List<Pair<Double,Double>>,index:Int,fallback:Float=0f):Float {
+    if(route.size<2) return fallback
+    val i=index.coerceIn(0,route.lastIndex-1)
+    val a=route[i]; val b=route[i+1]
+    val lat1=Math.toRadians(a.first); val lat2=Math.toRadians(b.first)
+    val dLon=Math.toRadians(b.second-a.second)
+    val y=sin(dLon)*cos(lat2)
+    val x=cos(lat1)*sin(lat2)-sin(lat1)*cos(lat2)*cos(dLon)
+    return ((Math.toDegrees(atan2(y,x))+360.0)%360.0).toFloat()
+}
 
 fun nearestRouteIndex(route:List<Pair<Double,Double>>,lat:Double,lon:Double):Int {
     if(route.isEmpty()) return 0
