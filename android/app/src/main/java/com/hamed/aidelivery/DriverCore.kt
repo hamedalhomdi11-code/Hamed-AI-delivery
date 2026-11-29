@@ -314,6 +314,56 @@ fun nearestRouteIndex(route:List<Pair<Double,Double>>,lat:Double,lon:Double):Int
     route.forEachIndexed{i,p->val d=ClusterEngine.distance(lat,lon,p.first,p.second);if(d<bestDistance){bestDistance=d;best=i}}
     return best
 }
+
+object SharedDestinationResolver {
+    private val client=OkHttpClient.Builder().followRedirects(true).followSslRedirects(true)
+        .connectTimeout(12,TimeUnit.SECONDS).readTimeout(18,TimeUnit.SECONDS).callTimeout(25,TimeUnit.SECONDS).build()
+
+    suspend fun resolve(raw:String):Pair<Double,Double>?=withContext(Dispatchers.IO) {
+        val initial=raw.trim()
+        val uri=runCatching { Uri.parse(initial) }.getOrNull()
+        fun parseCoordinates(text:String):Pair<Double,Double>? {
+            val patterns=listOf(
+                Regex("!3d(-?\\d{1,2}\\.\\d+)!4d(-?\\d{1,3}\\.\\d+)",RegexOption.IGNORE_CASE),
+                Regex("@(-?\\d{1,2}\\.\\d+),\\s*(-?\\d{1,3}\\.\\d+)"),
+                Regex("(-?\\d{1,2}\\.\\d+)\\s*,\\s*(-?\\d{1,3}\\.\\d+)")
+            )
+            for(pattern in patterns) {
+                val match=pattern.find(text) ?: continue
+                val lat=match.groupValues[1].toDoubleOrNull() ?: continue
+                val lon=match.groupValues[2].toDoubleOrNull() ?: continue
+                if(lat in 24.0..25.5 && lon in 45.8..47.8) return lat to lon
+            }
+            return null
+        }
+        parseCoordinates(initial)?.let { return@withContext it }
+        val keys=listOf("q","query","destination","daddr","ll","center","latlng")
+        for(key in keys) uri?.getQueryParameter(key)?.let { parseCoordinates(it)?.let { point -> return@withContext point } }
+        val resolved=runCatching {
+            val request=Request.Builder().url(initial).header("User-Agent","Hamed-AI-Delivery/0.3 Android").build()
+            client.newCall(request).execute().use { response ->
+                response.request.url.toString()+"\n"+response.body?.string().orEmpty().take(1_500_000)
+            }
+        }.getOrNull().orEmpty()
+        parseCoordinates(resolved)?.let { return@withContext it }
+        val address=keys.firstNotNullOfOrNull { key -> uri?.getQueryParameter(key)?.takeIf { it.length>4 } }
+            ?: Regex("(?:address|location|destination)[=:]([^&]+)",RegexOption.IGNORE_CASE).find(resolved)?.groupValues?.get(1)
+        if(address.isNullOrBlank()) return@withContext null
+        val geoUri=Uri.parse("https://nominatim.openstreetmap.org/search").buildUpon()
+            .appendQueryParameter("q",address).appendQueryParameter("format","json").appendQueryParameter("limit","1")
+            .appendQueryParameter("viewbox","45.8,25.5,47.8,24.0").appendQueryParameter("bounded","1").build()
+        runCatching {
+            val request=Request.Builder().url(geoUri.toString()).header("User-Agent","Hamed-AI-Delivery/0.3 (courier navigation)").build()
+            client.newCall(request).execute().use { response ->
+                val item=org.json.JSONArray(response.body?.string().orEmpty()).optJSONObject(0) ?: return@use null
+                val lat=item.optString("lat").toDoubleOrNull() ?: return@use null
+                val lon=item.optString("lon").toDoubleOrNull() ?: return@use null
+                if(lat in 24.0..25.5 && lon in 45.8..47.8) lat to lon else null
+            }
+        }.getOrNull()
+    }
+}
+
 fun remainingRouteMeters(route:RoutePlan,index:Int):Double {
     if(route.coordinates.size<2) return 0.0
     val start=index.coerceIn(0,route.coordinates.lastIndex)
