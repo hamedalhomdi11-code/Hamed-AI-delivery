@@ -370,7 +370,7 @@ private fun HamedDriverApp() {
                         excludedUntil=excludedUntil+(selected.id to CourierRules.exclusionUntil(now,false))
                         prefs.edit().putString("excluded_until",JSONObject(excludedUntil.mapValues { it.value.toString() }).toString()).apply()
                         target=null;route=null;targetArrivalAt=0L;dwellSecondsLeft=300
-                        status=if(arabic) "انتهت خمس دقائق دون طلب؛ استُبعد التجمع 15 دقيقة ويجري اختيار التالي" else "Five minutes without an order; hotspot excluded for 15 minutes"
+                        status=if(arabic) "انتهت خمس دقائق دون طلب؛ استُبعد التجمع 5 دقائق ويجري اختيار التالي" else "Five minutes without an order; hotspot excluded for 5 minutes"
                         recalculate(setOf(selected.id))
                         break
                     }
