@@ -246,8 +246,12 @@ private fun HamedDriverApp() {
     val displayedRoutePoint=remember(routeGeneration,animatedRouteDistance) {
         route?.let { routeProgressAtDistance(it.coordinates,animatedRouteDistance.toDouble()).point }
     }
-    val smoothLatitude=(displayedRoutePoint?.first ?: gpsFix?.latitude ?: 0.0).toFloat()
-    val smoothLongitude=(displayedRoutePoint?.second ?: gpsFix?.longitude ?: 0.0).toFloat()
+    val gpsLatitudeTarget=(gpsFix?.latitude ?: 0.0).toFloat()
+    val gpsLongitudeTarget=(gpsFix?.longitude ?: 0.0).toFloat()
+    val interpolatedGpsLatitude by animateFloatAsState(targetValue=gpsLatitudeTarget,animationSpec=tween(700),label="gps-interpolation-latitude")
+    val interpolatedGpsLongitude by animateFloatAsState(targetValue=gpsLongitudeTarget,animationSpec=tween(700),label="gps-interpolation-longitude")
+    val smoothLatitude=(displayedRoutePoint?.first ?: interpolatedGpsLatitude.toDouble()).toFloat()
+    val smoothLongitude=(displayedRoutePoint?.second ?: interpolatedGpsLongitude.toDouble()).toFloat()
     val rawHeading=route?.let { routeBearingAtDistance(it.coordinates,animatedRouteDistance.toDouble(),gpsFix?.bearing ?: 0f) } ?: (gpsFix?.bearing ?: 0f)
     var headingTarget by remember { mutableFloatStateOf(rawHeading) }
     LaunchedEffect(rawHeading) {
