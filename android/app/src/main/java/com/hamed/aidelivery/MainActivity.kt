@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import androidx.compose.ui.window.Dialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -82,6 +83,9 @@ private val Lime = Color(0xFF63F5C8)
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window,true)
+        window.statusBarColor=android.graphics.Color.rgb(6,16,43)
+        window.navigationBarColor=android.graphics.Color.rgb(6,16,43)
         MapLibre.getInstance(this)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         DriverDatabase.init(this)
@@ -135,12 +139,15 @@ private fun HamedDriverApp() {
     val prefs= remember { context.getSharedPreferences("driver_core",Context.MODE_PRIVATE) }
     var places by remember { mutableStateOf(DriverDatabase.all()) }
     var neighborhoods by remember { mutableStateOf(DriverDatabase.allNeighborhoods()) }
+    val dbStats=remember { DriverDatabase.stats() }
+    var workActive by remember { mutableStateOf(false) }
+    var orderActive by remember { mutableStateOf(false) }
     var clusters by remember { mutableStateOf(emptyList<RestaurantCluster>()) }
     var target by remember { mutableStateOf<RestaurantCluster?>(null) }
     var route by remember { mutableStateOf<RoutePlan?>(null) }
     var routeIndex by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
-    var status by remember { mutableStateOf(if(places.isEmpty()) "قاعدة الرياض جاهزة للتنزيل" else "تم تحميل ${places.size} موقعاً من الذاكرة") }
+    var status by remember { mutableStateOf("قاعدة الرياض المعتمدة: ${dbStats.totalRecords} سجل") }
     var error by remember { mutableStateOf<String?>(null) }
     var search by remember { mutableStateOf("") }
     var autoMode by remember { mutableStateOf(prefs.getBoolean("auto_mode",true)) }
@@ -195,13 +202,13 @@ private fun HamedDriverApp() {
 
     fun recalculate() {
         val loc=DriverLocation.current ?: return
-        clusters=ClusterEngine.build(places,loc.latitude,loc.longitude,excluded,neighborhoods)
+        clusters=DriverDatabase.restaurantClusters(loc.latitude,loc.longitude,excluded)
         val now=System.currentTimeMillis()
-        if(autoMode && now>manualUntil) {
+        if(workActive && !orderActive && autoMode && now>manualUntil) {
             val best=clusters.firstOrNull()
             val old=target
-            if(best!=null && (old==null || best.id==old.id || (now-lastAutoSwitch>180_000L && best.score>old.score*1.22))) {
-                if(old?.id!=best.id) { target=best; route=null; lastAutoSwitch=now }
+            if(best!=null && (old==null || old.id !in clusters.map { it.id })) {
+                if(old?.id!=best.id) { target=best; route=null; targetArrivalAt=0L; lastAutoSwitch=now; status="تم اختيار أفضل تجمع قريب؛ جارٍ توجيهك" }
             }
         }
     }
@@ -274,7 +281,7 @@ private fun HamedDriverApp() {
     }
 
     LaunchedEffect(Unit) {
-        if(places.isEmpty()) status="لم تُحمّل بيانات الرياض بعد"
+        if(places.isEmpty()) status="تعذر تحميل قاعدة الرياض المدمجة"
         else recalculate()
     }
     LaunchedEffect(DriverLocation.current?.latitude,DriverLocation.current?.longitude) {
@@ -298,15 +305,15 @@ private fun HamedDriverApp() {
             }
         }
         val t=target
-        if(t!=null && autoMode && System.currentTimeMillis()>manualUntil) {
+        if(t!=null && workActive && !orderActive && autoMode && System.currentTimeMillis()>manualUntil) {
             val distanceToTarget=ClusterEngine.distance(loc.latitude,loc.longitude,t.latitude,t.longitude)
             val now=System.currentTimeMillis()
             if(distanceToTarget<120.0) {
                 if(targetArrivalAt==0L) { targetArrivalAt=now;status="وصلت إلى التجمع؛ يبدأ احتساب وقت الانتظار" }
                 if(now-targetArrivalAt>=5*60*1000L) {
-                    excludedUntil=excludedUntil+(t.id to (now+30*60*1000))
+                    excludedUntil=excludedUntil+(t.id to (now+15*60*1000))
                     prefs.edit().putString("excluded_until",JSONObject(excludedUntil.mapValues { e -> e.value.toString() }).toString()).apply()
-                    target=null;route=null;targetArrivalAt=0L;status="انتهت مهلة التجمع؛ جارٍ اختيار التجمع التالي";recalculate()
+                    target=null;route=null;targetArrivalAt=0L;status="انتهت خمس دقائق دون طلب؛ استُبعد التجمع 15 دقيقة ويجري اختيار التالي";recalculate()
                 }
             } else if(distanceToTarget>220.0) targetArrivalAt=0L
         }
