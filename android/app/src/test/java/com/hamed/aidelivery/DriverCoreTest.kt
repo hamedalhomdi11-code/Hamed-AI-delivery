@@ -3,6 +3,7 @@ package com.hamed.aidelivery
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlinx.coroutines.runBlocking
 
 class DriverCoreTest {
     @Test fun distanceIsZeroForSamePoint() {
@@ -114,6 +115,12 @@ class DriverCoreTest {
         val east=listOf(24.0 to 46.0,24.0 to 46.01)
         val bearing=routeBearing(east,0)
         assertTrue(bearing in 80f..100f)
+    }
+
+    @Test fun sharedMapLinkCoordinatesAreExtractedWithoutOpeningAnotherMapApp() = runBlocking {
+        val point=SharedDestinationResolver.resolve("https://maps.google.com/@24.7136,46.6753,15z")
+        assertEquals(24.7136,point?.first ?: 0.0,0.00001)
+        assertEquals(46.6753,point?.second ?: 0.0,0.00001)
     }
 
 }
