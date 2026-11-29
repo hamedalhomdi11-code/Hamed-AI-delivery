@@ -20,6 +20,8 @@ jobs:
           curl -fL --retry 8 --retry-all-errors --retry-delay 10 "$base/hamed_smart_delivery_riyadh.sqlite.gz" -o android/app/src/main/assets/hamed_smart_delivery_riyadh.sqlite.gz
           curl -fL --retry 8 --retry-all-errors --retry-delay 10 "$base/hamed_smart_delivery_riyadh.sqlite.gz.sha256" -o android/app/src/main/assets/hamed_smart_delivery_riyadh.sqlite.gz.sha256
           (cd android/app/src/main/assets && printf '%s  %s\n' "$(awk '{print $1}' hamed_smart_delivery_riyadh.sqlite.gz.sha256)" hamed_smart_delivery_riyadh.sqlite.gz | sha256sum -c -)
+          gzip -dc android/app/src/main/assets/hamed_smart_delivery_riyadh.sqlite.gz > android/app/src/main/assets/hamed_smart_delivery_riyadh.sqlite
+          rm android/app/src/main/assets/hamed_smart_delivery_riyadh.sqlite.gz
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
