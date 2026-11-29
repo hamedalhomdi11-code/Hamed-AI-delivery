@@ -361,7 +361,7 @@ private fun HamedDriverApp() {
         else { workActive=false;prefs.edit().putBoolean("work_active",false).apply(); error="يلزم إذن الموقع لبدء العمل واكتشاف أقرب التجمعات" }
     }
 
-    LaunchedEffect(SharedIntentState.url,orderActive) {
+    LaunchedEffect(SharedIntentState.url) {
         val link=SharedIntentState.url
         if(!link.isNullOrBlank()) {
             status=if(arabic) "استلمت رابط الوجهة؛ جارٍ تحديد موقعها" else "Destination link received; resolving location"
@@ -384,7 +384,7 @@ private fun HamedDriverApp() {
         val selected=target
         if((workActive && !orderActive || externalNavigationActive) && selected!=null && route==null && !busy && DriverLocation.current!=null) requestRoute(selected)
     }
-    LaunchedEffect(workActive,orderActive,autoMode,target?.id) {
+    LaunchedEffect(workActive,orderActive,autoMode,target?.id,externalNavigationActive) {
         while(workActive && !orderActive && autoMode && !externalNavigationActive && target!=null) {
             val selected=target
             if(selected!=null) {
