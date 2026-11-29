@@ -444,7 +444,7 @@ private fun HamedDriverApp() {
                 Text("سيتم ترتيب التجمعات بحسب الكثافة والمسافة، وليس المسافة وحدها.",color=Soft,fontSize=10.sp)
             } else {
                 Text(target.label,color=White,fontSize=17.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
-                Text("${target.count} مطعماً ضمن نطاق التجمع · ${count} تجمع متاح",color=Soft,fontSize=11.sp)
+                Text("${target.count} موقعاً في التجمع · ${target.places.count { it.deliveryCapable || it.takeawayCapable }} موثق للتوصيل/الاستلام · ${count} تجمع متاح",color=Soft,fontSize=10.sp)
                 Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                     Button(onClick=onNavigate,modifier=Modifier.weight(1f),colors=ButtonDefaults.buttonColors(containerColor=Blue,contentColor=White),shape=RoundedCornerShape(13.dp)){Text("ابدأ التوجيه")}
                     OutlinedButton(onClick=onExclude,shape=RoundedCornerShape(13.dp),colors=ButtonDefaults.outlinedButtonColors(contentColor=Cyan)){Text("استبعاد")}
@@ -497,7 +497,9 @@ private fun HamedDriverApp() {
         Row(Modifier.fillMaxWidth().padding(10.dp),verticalAlignment=Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(c.label,color=White,fontWeight=FontWeight.Bold,fontSize=12.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
-                Text("${c.count} موقع مطعم · ${formatDistance(distance)} منك",color=Soft,fontSize=10.sp)
+                Text("${c.count} موقع · ${formatDistance(distance)} · ${c.places.count { it.deliveryCapable || it.takeawayCapable }} توصيل/استلام",color=Soft,fontSize=10.sp)
+                val cuisines=c.places.map { it.cuisine }.filter { it.isNotBlank() }.distinct().take(2).joinToString(" · ")
+                if(cuisines.isNotBlank()) Text(cuisines,color=Cyan.copy(alpha=.8f),fontSize=9.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
             }
             TextButton(onClick=onClick){Text("اختر",color=Cyan)}
             TextButton(onClick=onExclude){Text("استبعاد",color=Soft,fontSize=10.sp)}
