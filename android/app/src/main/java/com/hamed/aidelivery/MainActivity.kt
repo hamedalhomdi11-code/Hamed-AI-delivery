@@ -396,7 +396,7 @@ private fun HamedDriverApp() {
     MaterialTheme(colorScheme=darkColorScheme(primary=Cyan,background=Night,surface=Deep,onPrimary=Night,onBackground=White,onSurface=White)) {
         Box(Modifier.fillMaxSize().background(Night)) {
             Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-                HeaderBar(status,dbStats)
+                HeaderBar(status,dbStats,arabic)
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     val mapView= remember { MapView(context).apply { onCreate(Bundle()) } }
                     AndroidView(factory={ mapView },modifier=Modifier.fillMaxSize(),update={})
@@ -420,24 +420,24 @@ private fun HamedDriverApp() {
                     LaunchedEffect(route,map,routeIndex,orderActive,workActive) { map?.let { m -> if(route!=null && (workActive || orderActive)) updateRouteSources(m,route!!,routeIndex) else clearRouteSources(m) } }
 
                     Column(Modifier.align(Alignment.TopEnd).padding(12.dp),verticalArrangement=Arrangement.spacedBy(9.dp),horizontalAlignment=Alignment.End) {
-                        GlowButton("◎", "موقعي") {
+                        GlowButton("◎",if(arabic) "موقعي" else "My location") {
                             val loc=DriverLocation.current
                             if(loc!=null) map?.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.newLatLngZoom(LatLng(loc.latitude,loc.longitude),15.5))
                             else if(ContextCompat.checkSelfPermission(context,Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED || ContextCompat.checkSelfPermission(context,Manifest.permission.ACCESS_COARSE_LOCATION)==PackageManager.PERMISSION_GRANTED) DriverLocation.start(context)
                             else permission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION))
                         }
-                        if(!orderActive) GlowButton("⌖","التجمعات") { showPlaces=true }
-                        GlowButton("↓","حفظ المنطقة") { downloadOfflineArea() }
+                        if(!orderActive) GlowButton("⌖",if(arabic) "التجمعات" else "Hotspots") { showPlaces=true }
+                        GlowButton("↓",if(arabic) "حفظ المنطقة" else "Save area") { downloadOfflineArea() }
                     }
                     Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                         if(offlineStatus.isNotBlank()) Surface(color=Deep.copy(alpha=.94f),shape=RoundedCornerShape(12.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Cyan.copy(alpha=.35f))) { Text(offlineStatus,color=if(offlineBusy)Cyan else Lime,fontSize=10.sp,modifier=Modifier.padding(horizontal=12.dp,vertical=8.dp)) }
-                        if(route!=null && target!=null) RouteCard(route!!,routeIndex,target!!,onStop={route=null;target=null;spokenInstructionIndex=-1})
+                        if(route!=null && target!=null) RouteCard(route!!,routeIndex,target!!,arabic,onStop={route=null;target=null;spokenInstructionIndex=-1})
                         else if(orderActive) Surface(color=Deep.copy(alpha=.96f),shape=RoundedCornerShape(18.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Lime.copy(alpha=.55f))) {
                             Column(Modifier.fillMaxWidth().padding(14.dp),verticalArrangement=Arrangement.spacedBy(5.dp)) {
                                 Text(if(arabic) "الطلب مسجل · البحث متوقف" else "Order active · hotspot search paused",color=Lime,fontSize=13.sp,fontWeight=FontWeight.Bold)
                                 Text(if(arabic) "شارك رابط موقع العميل من هنقرستيشن لاستخراج الوجهة وبدء الملاحة هنا." else "Share the customer's location link from HungerStation to navigate here.",color=White,fontSize=11.sp)
                             }
-                        } else TargetCard(target,clusters.size,autoMode,onNavigate={target?.let(::requestRoute)},onExclude={
+                        } else TargetCard(target,clusters.size,autoMode,arabic,onNavigate={target?.let(::requestRoute)},onExclude={
                             target?.let { excludedUntil=excludedUntil+(it.id to (CourierRules.exclusionUntil(System.currentTimeMillis(),true))); prefs.edit().putString("excluded_until",JSONObject(excludedUntil.mapValues { e -> e.value.toString() }).toString()).apply();target=null;route=null;targetArrivalAt=0L;recalculate(setOf(it.id)) }
                         })
                     }
@@ -519,16 +519,16 @@ private fun comicEnglish(instruction:String):String {
     }
 }
 
-@Composable private fun HeaderBar(status:String,stats:RiyadhDatabaseStats) {
+@Composable private fun HeaderBar(status:String,stats:RiyadhDatabaseStats,arabic:Boolean) {
     Row(Modifier.fillMaxWidth().background(Brush.horizontalGradient(listOf(Night,Deep,Color(0xFF063C82)))).padding(horizontal=17.dp,vertical=12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
         Column {
             Text("HAMED",color=Cyan,fontSize=10.sp,fontWeight=FontWeight.ExtraBold,letterSpacing=3.sp)
             Text("AI DELIVERY",color=White,fontSize=20.sp,fontWeight=FontWeight.Black,letterSpacing=1.sp)
         }
         Column(horizontalAlignment=Alignment.End) {
-            Text("مركز توجيه المندوب",color=White,fontSize=13.sp,fontWeight=FontWeight.Bold)
+            Text(if(arabic) "مركز توجيه المندوب" else "Courier navigation",color=White,fontSize=13.sp,fontWeight=FontWeight.Bold)
             Text(status,color=Soft,fontSize=10.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
-            Text("${stats.totalRecords} سجل · ${stats.restaurants} مطعم · ${stats.compactHotspots} تجمع",color=Cyan,fontSize=9.sp)
+            Text(if(arabic) "${stats.totalRecords} سجل · ${stats.restaurants} مطعم · ${stats.compactHotspots} تجمع" else "${stats.totalRecords} records · ${stats.restaurants} restaurants · ${stats.compactHotspots} hotspots",color=Cyan,fontSize=9.sp)
         }
     }
 }
@@ -541,45 +541,45 @@ private fun comicEnglish(instruction:String):String {
     }
 }
 
-@Composable private fun TargetCard(target:RestaurantCluster?,count:Int,auto:Boolean,onNavigate:()->Unit,onExclude:()->Unit) {
+@Composable private fun TargetCard(target:RestaurantCluster?,count:Int,auto:Boolean,arabic:Boolean,onNavigate:()->Unit,onExclude:()->Unit) {
     Surface(color=Deep.copy(alpha=.96f),shape=RoundedCornerShape(22.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Blue.copy(alpha=.65f)),shadowElevation=14.dp) {
         Column(Modifier.fillMaxWidth().padding(14.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween,modifier=Modifier.fillMaxWidth()) {
-                Text(if(auto)"الوجهة الذكية المقترحة" else "اختيارك اليدوي",color=Cyan,fontSize=11.sp,fontWeight=FontWeight.Bold)
+                Text(if(arabic) { if(auto) "الوجهة الذكية المقترحة" else "اختيارك اليدوي" } else { if(auto) "Smart suggested hotspot" else "Manual selection" },color=Cyan,fontSize=11.sp,fontWeight=FontWeight.Bold)
                 Text(if(auto)"AUTO" else "MANUAL",color=Lime,fontSize=9.sp,fontWeight=FontWeight.Black)
             }
             if(target==null) {
-                Text("ابدأ تحديد موقعك لاكتشاف أقرب تجمع مطاعم",color=White,fontSize=14.sp,fontWeight=FontWeight.SemiBold)
-                Text("سيتم ترتيب التجمعات بحسب الكثافة والمسافة، وليس المسافة وحدها.",color=Soft,fontSize=10.sp)
+                Text(if(arabic) "ابدأ تحديد موقعك لاكتشاف أقرب تجمع مطاعم" else "Enable location to find the nearest restaurant hotspot",color=White,fontSize=14.sp,fontWeight=FontWeight.SemiBold)
+                Text(if(arabic) "سيتم ترتيب التجمعات بحسب الكثافة والمسافة، وليس المسافة وحدها." else "Hotspots are ranked by both restaurant density and distance.",color=Soft,fontSize=10.sp)
             } else {
                 Text(target.label,color=White,fontSize=17.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
-                Text("${target.count} مطعم · نطاق ${formatDistance(target.radiusMeters)} · ${count} تجمع متاح",color=Soft,fontSize=10.sp)
+                Text(if(arabic) "${target.count} مطعم · نطاق ${formatDistance(target.radiusMeters)} · ${count} تجمع متاح" else "${target.count} restaurants · ${formatDistance(target.radiusMeters)} radius · ${count} available",color=Soft,fontSize=10.sp)
                 Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                    Button(onClick=onNavigate,modifier=Modifier.weight(1f),colors=ButtonDefaults.buttonColors(containerColor=Blue,contentColor=White),shape=RoundedCornerShape(13.dp)){Text("ابدأ التوجيه")}
-                    OutlinedButton(onClick=onExclude,shape=RoundedCornerShape(13.dp),colors=ButtonDefaults.outlinedButtonColors(contentColor=Cyan)){Text("استبعاد")}
+                    Button(onClick=onNavigate,modifier=Modifier.weight(1f),colors=ButtonDefaults.buttonColors(containerColor=Blue,contentColor=White),shape=RoundedCornerShape(13.dp)){Text(if(arabic) "ابدأ التوجيه" else "Start navigation")}
+                    OutlinedButton(onClick=onExclude,shape=RoundedCornerShape(13.dp),colors=ButtonDefaults.outlinedButtonColors(contentColor=Cyan)){Text(if(arabic) "استبعاد" else "Exclude")}
                 }
             }
         }
     }
 }
 
-@Composable private fun RouteCard(route:RoutePlan,index:Int,target:RestaurantCluster,onStop:()->Unit) {
+@Composable private fun RouteCard(route:RoutePlan,index:Int,target:RestaurantCluster,arabic:Boolean,onStop:()->Unit) {
     val left=(route.coordinates.size-index).coerceAtLeast(1)
     Surface(color=Color(0xEE06132E),shape=RoundedCornerShape(18.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Cyan.copy(alpha=.65f))) {
         Column(Modifier.fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(7.dp)) {
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
-                Text("ملاحة حية إلى ${target.label}",color=White,fontWeight=FontWeight.Bold,fontSize=12.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
-                TextButton(onClick=onStop,contentPadding=PaddingValues(0.dp)){Text("إنهاء",color=Cyan,fontSize=11.sp)}
+                Text(if(arabic) "ملاحة حية إلى ${target.label}" else "Navigating to ${target.label}",color=White,fontWeight=FontWeight.Bold,fontSize=12.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+                TextButton(onClick=onStop,contentPadding=PaddingValues(0.dp)){Text(if(arabic) "إنهاء" else "End",color=Cyan,fontSize=11.sp)}
             }
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
-                Text("المسار: ${formatDistance(route.distanceMeters)}",color=Soft,fontSize=10.sp)
-                Text("متبقي: ${formatDistance(remainingRouteMeters(route,index))}",color=Cyan,fontSize=10.sp)
+                Text(if(arabic) "المسار: ${formatDistance(route.distanceMeters)}" else "Route: ${formatDistance(route.distanceMeters)}",color=Soft,fontSize=10.sp)
+                Text(if(arabic) "متبقي: ${formatDistance(remainingRouteMeters(route,index))}" else "Left: ${formatDistance(remainingRouteMeters(route,index))}",color=Cyan,fontSize=10.sp)
                 Text(formatDuration(route.durationSeconds*(remainingRouteMeters(route,index)/route.distanceMeters.coerceAtLeast(1.0))),color=Lime,fontSize=10.sp)
             }
             val progress=animateFloatAsState((index.toFloat()/route.coordinates.size).coerceIn(0f,1f),label="route-progress")
             LinearProgressIndicator(progress=progress.value,modifier=Modifier.fillMaxWidth().height(5.dp),color=Cyan,trackColor=White.copy(alpha=.14f))
-            route.instructions.firstOrNull { it.atRouteIndex>=index }?.let { Text("التالي: ${it.text}",color=White,fontSize=11.sp,fontWeight=FontWeight.SemiBold) }
-            Text("المنجز بالتركوازي · المتبقي بالأزرق · إعادة توجيه عند الخروج عن المسار",color=Soft,fontSize=9.sp)
+            route.instructions.firstOrNull { it.atRouteIndex>=index }?.let { Text((if(arabic) "التالي: " else "Next: ")+it.text,color=White,fontSize=11.sp,fontWeight=FontWeight.SemiBold) }
+            Text(if(arabic) "المنجز بالتركوازي · المتبقي بالأزرق · إعادة توجيه عند الخروج عن المسار" else "Completed in cyan · remaining in blue · automatic rerouting",color=Soft,fontSize=9.sp)
         }
     }
 }
