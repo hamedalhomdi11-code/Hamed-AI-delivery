@@ -471,14 +471,15 @@ private fun HamedDriverApp() {
                     Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                         if(offlineStatus.isNotBlank()) Surface(color=Deep.copy(alpha=.94f),shape=RoundedCornerShape(12.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Cyan.copy(alpha=.35f))) { Text(offlineStatus,color=if(offlineBusy)Cyan else Lime,fontSize=10.sp,modifier=Modifier.padding(horizontal=12.dp,vertical=8.dp)) }
                         if(route!=null && target!=null) RouteCard(route!!,routeIndex,target!!,arabic,targetArrivalAt>0L,dwellSecondsLeft)
-                        else if(orderActive) Surface(color=Deep.copy(alpha=.96f),shape=RoundedCornerShape(18.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Lime.copy(alpha=.55f))) {
-                            Column(Modifier.fillMaxWidth().padding(14.dp),verticalArrangement=Arrangement.spacedBy(5.dp)) {
-                                Text(if(arabic) "الطلب مسجل · البحث متوقف" else "Order active · hotspot search paused",color=Lime,fontSize=13.sp,fontWeight=FontWeight.Bold)
-                                Text(if(arabic) "شارك رابط موقع العميل من هنقرستيشن لاستخراج الوجهة وبدء الملاحة هنا." else "Share the customer's location link from HungerStation to navigate here.",color=White,fontSize=11.sp)
-                            }
-                        } else TargetCard(target,clusters.size,autoMode,arabic,onNavigate={target?.let(::requestRoute)},onExclude={
+                        else if(orderActive) Surface(color=Deep.copy(alpha=.92f),shape=RoundedCornerShape(13.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Lime.copy(alpha=.45f))) {
+                            Text(if(arabic) "الطلب مسجل · شارك رابط العميل من هنقرستيشن" else "Order active · share the customer link from HungerStation",color=White,fontSize=10.sp,modifier=Modifier.padding(horizontal=10.dp,vertical=8.dp),maxLines=1,overflow=TextOverflow.Ellipsis)
+                        }
+                        else if(workActive && target!=null) TargetCard(target,clusters.size,autoMode,arabic,onNavigate={target?.let(::requestRoute)},onExclude={
                             target?.let { excludedUntil=excludedUntil+(it.id to (CourierRules.exclusionUntil(System.currentTimeMillis(),true))); prefs.edit().putString("excluded_until",JSONObject(excludedUntil.mapValues { e -> e.value.toString() }).toString()).apply();target=null;route=null;targetArrivalAt=0L;recalculate(setOf(it.id)) }
                         })
+                        else if(workActive) Surface(color=Deep.copy(alpha=.90f),shape=RoundedCornerShape(12.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Cyan.copy(alpha=.35f))) {
+                            Text(if(arabic) "جارٍ البحث عن أفضل تجمع في الرياض…" else "Finding the best Riyadh hotspot…",color=Cyan,fontSize=10.sp,modifier=Modifier.padding(horizontal=10.dp,vertical=7.dp))
+                        }
                     }
                 }
                 BottomControls(
