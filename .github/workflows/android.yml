@@ -48,6 +48,35 @@ jobs:
       - name: Build debug APK
         working-directory: android
         run: gradle testDebugUnitTest assembleDebug assembleRelease
+      - name: Verify authoritative database is embedded in every APK
+        run: |
+          python - <<'PY'
+          import glob, sqlite3, tempfile, zipfile, os
+          apks = glob.glob("android/app/build/outputs/apk/debug/*.apk")
+          assert apks, "No debug APKs were produced"
+          expected = (54766, 7778, 488, 77388)
+          for apk in apks:
+              with zipfile.ZipFile(apk) as archive:
+                  names = set(archive.namelist())
+                  db_name = "assets/hamed_smart_delivery_riyadh.sqlite"
+                  hash_name = "assets/hamed_smart_delivery_riyadh.sqlite.gz.sha256"
+                  assert db_name in names, f"{apk}: authoritative database missing from APK"
+                  assert hash_name in names, f"{apk}: database checksum manifest missing from APK"
+                  with tempfile.NamedTemporaryFile(suffix=".sqlite") as temp:
+                      temp.write(archive.read(db_name))
+                      temp.flush()
+                      con = sqlite3.connect(f"file:{temp.name}?mode=ro", uri=True)
+                      assert con.execute("PRAGMA integrity_check").fetchone()[0] == "ok", apk
+                      tables = [r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")]
+                      places = con.execute("SELECT COUNT(*) FROM places WHERE is_active=1").fetchone()[0]
+                      restaurants = con.execute("SELECT COUNT(*) FROM places WHERE is_active=1 AND category='restaurant'").fetchone()[0]
+                      hotspots = con.execute("SELECT COUNT(*) FROM food_density_clusters_v3 WHERE category='restaurant'").fetchone()[0]
+                      total = sum(con.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0] for table in tables)
+                      actual = (places, restaurants, hotspots, total)
+                      assert actual == expected, (apk, actual, expected)
+                      print({"apk": os.path.basename(apk), "database_integrity": "ok", "counts": actual})
+                      con.close()
+          PY
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
