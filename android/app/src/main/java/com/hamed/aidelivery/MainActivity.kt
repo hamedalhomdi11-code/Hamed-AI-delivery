@@ -134,6 +134,7 @@ private fun HamedDriverApp() {
     val scope= rememberCoroutineScope()
     val prefs= remember { context.getSharedPreferences("driver_core",Context.MODE_PRIVATE) }
     var places by remember { mutableStateOf(DriverDatabase.all()) }
+    var neighborhoods by remember { mutableStateOf(DriverDatabase.allNeighborhoods()) }
     var clusters by remember { mutableStateOf(emptyList<RestaurantCluster>()) }
     var target by remember { mutableStateOf<RestaurantCluster?>(null) }
     var route by remember { mutableStateOf<RoutePlan?>(null) }
@@ -194,7 +195,7 @@ private fun HamedDriverApp() {
 
     fun recalculate() {
         val loc=DriverLocation.current ?: return
-        clusters=ClusterEngine.build(places,loc.latitude,loc.longitude,excluded)
+        clusters=ClusterEngine.build(places,loc.latitude,loc.longitude,excluded,neighborhoods)
         val now=System.currentTimeMillis()
         if(autoMode && now>manualUntil) {
             val best=clusters.firstOrNull()
@@ -367,7 +368,7 @@ private fun HamedDriverApp() {
                     onRefresh={
                         busy=true;error=null
                         scope.launch {
-                            try { val fresh=RiyadhFoodSource.refresh();places=fresh;status="تم تحديث قاعدة الرياض: ${fresh.size} موقع";recalculate() }
+                            try { val fresh=RiyadhFoodSource.refresh();places=fresh;neighborhoods=DriverDatabase.allNeighborhoods();status="تم تحديث قاعدة الرياض: ${fresh.size} موقع و${neighborhoods.size} حي";recalculate() }
                             catch(e:Exception){error=e.message ?: "تعذر تحديث بيانات المطاعم";status="تعذر التحديث؛ نحتفظ بالبيانات المحفوظة"}
                             finally {busy=false}
                         }
