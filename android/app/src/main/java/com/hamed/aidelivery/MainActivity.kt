@@ -330,14 +330,14 @@ private fun HamedDriverApp() {
         if(t!=null && workActive && !orderActive && autoMode && System.currentTimeMillis()>manualUntil) {
             val distanceToTarget=ClusterEngine.distance(loc.latitude,loc.longitude,t.latitude,t.longitude)
             val now=System.currentTimeMillis()
-            if(distanceToTarget<CourierRules.ARRIVAL_RADIUS_METERS) {
+            if(distanceToTarget<CourierRules.arrivalRadiusMeters(t.radiusMeters)) {
                 if(targetArrivalAt==0L) { targetArrivalAt=now;status="وصلت إلى التجمع؛ يبدأ احتساب وقت الانتظار" }
                 if(CourierRules.waitExpired(targetArrivalAt,now,orderActive)) {
                     excludedUntil=excludedUntil+(t.id to (CourierRules.exclusionUntil(now,false)))
                     prefs.edit().putString("excluded_until",JSONObject(excludedUntil.mapValues { e -> e.value.toString() }).toString()).apply()
                     target=null;route=null;targetArrivalAt=0L;status="انتهت خمس دقائق دون طلب؛ استُبعد التجمع 15 دقيقة ويجري اختيار التالي";recalculate(setOf(t.id))
                 }
-            } else if(distanceToTarget>CourierRules.ARRIVAL_RESET_RADIUS_METERS) targetArrivalAt=0L
+            } else if(distanceToTarget>CourierRules.resetRadiusMeters(t.radiusMeters)) targetArrivalAt=0L
         }
         target?.let { active -> if(workActive && !orderActive && route==null && !busy && DriverLocation.tracking) requestRoute(active) }
     }
