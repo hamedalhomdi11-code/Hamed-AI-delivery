@@ -1,10 +1,21 @@
-# Architecture
+# Architecture decisions
 
-UI -> ViewModel -> domain/use cases -> repository interfaces -> data sources.
-Android framework APIs stay behind platform-facing classes. Network responses are untrusted input and validated. Secrets belong in server-side secret storage, never source code or APK resources.
+## Technology
+- Kotlin and Jetpack Compose for Android.
+- Android APIs for runtime permissions, location lifecycle, notifications, and background execution.
+- Room/SQLite for durable local data.
+- HTTPS API boundary for remote services.
+- Python reserved for server-side analysis/model orchestration when useful.
+- C++ excluded until profiling proves a CPU-bound bottleneck that justifies JNI complexity.
 
-## Location lifecycle
-A user-initiated tracking session requests runtime permissions, starts a foreground service with a persistent notification, publishes location updates at a battery-aware cadence, and stops on explicit end-session. Background execution and notification behavior must comply with the target Android SDK and current platform restrictions.
+## Layers
+1. Presentation: Compose screens and UI state.
+2. Domain: use cases and typed business rules.
+3. Data: repositories, local persistence, and remote data sources.
+4. Platform: location, notifications, connectivity, and background execution.
 
-## Reliability
-Use bounded retries with backoff, idempotency keys for mutations, timestamps on cached data, and explicit offline/stale indicators. Do not claim live status when the server has not confirmed it.
+## Trust and safety
+- Distinguish demo, cached, stale, and live data.
+- Never claim GPS or AI is active unless the provider reports a healthy active state.
+- Never store API keys in source control or the Android package.
+- Location tracking is opt-in, visible, stoppable, and accompanied by the required foreground-service notification.
