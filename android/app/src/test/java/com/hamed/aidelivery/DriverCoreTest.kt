@@ -188,4 +188,24 @@ class DriverCoreTest {
         assertTrue(afterTurn in 80f..100f)
     }
 
+    @Test fun gpsMotionFilterKeepsPositionContinuous() {
+        val filter=GpsMotionFilter()
+        val first=android.location.Location("gps").apply { latitude=24.7136;longitude=46.6753;accuracy=8f;time=1_000L;speed=8f;bearing=90f }
+        val second=android.location.Location("gps").apply { latitude=24.71361;longitude=46.6755;accuracy=8f;time=1_700L;speed=8f;bearing=90f }
+        val a=filter.update(first)!!
+        val b=filter.update(second)!!
+        assertTrue(ClusterEngine.distance(a.latitude,a.longitude,b.latitude,b.longitude)<40.0)
+        assertTrue(b.speed>=0f)
+    }
+
+    @Test fun gpsMotionFilterRejectsLargeSingleFixJump() {
+        val filter=GpsMotionFilter()
+        val first=android.location.Location("gps").apply { latitude=24.7136;longitude=46.6753;accuracy=6f;time=1_000L }
+        val jump=android.location.Location("gps").apply { latitude=24.75;longitude=46.72;accuracy=6f;time=1_800L }
+        val a=filter.update(first)!!
+        val b=filter.update(jump)!!
+        assertEquals(a.latitude,b.latitude,0.0000001)
+        assertEquals(a.longitude,b.longitude,0.0000001)
+    }
+
 }
