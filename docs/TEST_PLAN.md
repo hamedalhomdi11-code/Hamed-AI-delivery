@@ -20,7 +20,7 @@
 - [ ] Grant location permission and verify the live marker follows the actual GPS position.
 - [ ] Tap **بدء العمل** and verify the app selects a suitable nearby restaurant hotspot from the bundled 488-cluster layer and routes to it without manual search.
 - [ ] Verify route line progress: completed portion and remaining portion use different colors, with distance and ETA updating as the driver moves.
-- [ ] Verify arrival within 120 m starts the five-minute waiting timer.
+- [ ] Verify arrival inside the hotspot's adaptive 120–350 m radius starts the five-minute waiting timer and the larger exit radius prevents GPS jitter from repeatedly resetting it.
 - [ ] With no order marked, verify expiry after five minutes excludes the current hotspot for 15 minutes and automatically routes to another eligible hotspot.
 - [ ] Tap **تبديل التجمع** and verify the current hotspot is excluded for 10 minutes and a different route is selected.
 - [ ] Tap **وصلني طلب** and verify automatic hotspot switching and the five-minute timer stop while the delivery is active.
