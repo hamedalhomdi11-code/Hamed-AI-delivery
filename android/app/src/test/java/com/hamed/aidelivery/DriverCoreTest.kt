@@ -41,4 +41,28 @@ class DriverCoreTest {
         val route = listOf(24.0 to 46.0,24.01 to 46.01,24.02 to 46.02)
         assertEquals(1,nearestRouteIndex(route,24.0101,46.0101))
     }
+    @Test fun neighborhoodNameIsAttachedToCluster() {
+        val places = listOf(
+            FoodPlace("1","A",24.71360,46.67530,"restaurant"),
+            FoodPlace("2","B",24.71380,46.67545,"fast_food")
+        )
+        val area = RiyadhNeighborhood("n1","حي العليا",24.7137,46.6754,"suburb")
+        val clusters = ClusterEngine.build(places,24.7136,46.6753,emptySet(),listOf(area))
+        assertEquals("حي العليا",clusters.first().label)
+    }
+
+    @Test fun verifiedTakeawayTagImprovesClusterScore() {
+        val ordinary = listOf(
+            FoodPlace("a1","A",24.7136,46.6753,"restaurant"),
+            FoodPlace("a2","B",24.7137,46.6754,"restaurant")
+        )
+        val courierReady = listOf(
+            FoodPlace("b1","C",24.7136,46.6753,"restaurant",takeawayCapable=true),
+            FoodPlace("b2","D",24.7137,46.6754,"restaurant",deliveryCapable=true)
+        )
+        val ordinaryScore=ClusterEngine.build(ordinary,24.7136,46.6753,emptySet()).first().score
+        val readyScore=ClusterEngine.build(courierReady,24.7136,46.6753,emptySet()).first().score
+        assertTrue(readyScore>ordinaryScore)
+    }
+
 }
