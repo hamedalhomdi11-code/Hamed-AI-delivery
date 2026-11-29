@@ -385,7 +385,7 @@ private fun HamedDriverApp() {
         if((workActive && !orderActive || externalNavigationActive) && selected!=null && route==null && !busy && DriverLocation.current!=null) requestRoute(selected)
     }
     LaunchedEffect(workActive,orderActive,autoMode,target?.id) {
-        while(workActive && !orderActive && autoMode && target!=null) {
+        while(workActive && !orderActive && autoMode && !externalNavigationActive && target!=null) {
             val selected=target
             if(selected!=null) {
                 val now=System.currentTimeMillis()
