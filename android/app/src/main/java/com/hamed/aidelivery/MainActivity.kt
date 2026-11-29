@@ -131,8 +131,15 @@ private fun HamedDriverApp() {
     var autoMode by remember { mutableStateOf(prefs.getBoolean("auto_mode",true)) }
     var followMe by remember { mutableStateOf(true) }
     var showPlaces by remember { mutableStateOf(false) }
-    var excluded by remember { mutableStateOf(prefs.getStringSet("excluded",emptySet())?.toSet() ?: emptySet()) }
+    var excludedUntil by remember {
+        mutableStateOf(runCatching {
+            val saved=JSONObject(prefs.getString("excluded_until","{}") ?: "{}")
+            buildMap { val keys=saved.keys(); while(keys.hasNext()){ val k=keys.next(); put(k,saved.optLong(k)) } }
+        }.getOrDefault(emptyMap()))
+    }
+    val excluded=excludedUntil.filterValues { it>System.currentTimeMillis() }.keys
     var manualUntil by remember { mutableLongStateOf(0L) }
+    var lastAutoSwitch by remember { mutableLongStateOf(0L) }
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
 
     fun recalculate() {
@@ -142,8 +149,8 @@ private fun HamedDriverApp() {
         if(autoMode && now>manualUntil) {
             val best=clusters.firstOrNull()
             val old=target
-            if(best!=null && (old==null || best.id==old.id || best.score>old.score*1.22)) {
-                if(old?.id!=best.id) { target=best; route=null }
+            if(best!=null && (old==null || best.id==old.id || (now-lastAutoSwitch>180_000L && best.score>old.score*1.22))) {
+                if(old?.id!=best.id) { target=best; route=null; lastAutoSwitch=now }
             }
         }
     }
@@ -216,7 +223,7 @@ private fun HamedDriverApp() {
                     Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                         if(route!=null && target!=null) RouteCard(route!!,routeIndex,target!!,onStop={route=null;target=null})
                         TargetCard(target,clusters.size,autoMode,onNavigate={target?.let(::requestRoute)},onExclude={
-                            target?.let { excluded=excluded+it.id; prefs.edit().putStringSet("excluded",excluded).apply();target=null;route=null;recalculate() }
+                            target?.let { excludedUntil=excludedUntil+(it.id to (System.currentTimeMillis()+30*60*1000)); prefs.edit().putString("excluded_until",JSONObject(excludedUntil.mapValues { e -> e.value.toString() }).toString()).apply();target=null;route=null;recalculate() }
                         })
                     }
                 }
@@ -237,7 +244,7 @@ private fun HamedDriverApp() {
                         }
                     }
                 )
-                Text("بيانات الأماكن © OpenStreetMap contributors · ODbL",color=Soft.copy(alpha=.7f),fontSize=9.sp,modifier=Modifier.fillMaxWidth().padding(bottom=4.dp),textAlign=androidx.compose.ui.text.style.TextAlign.Center)
+                Text("الخرائط: OpenFreeMap · البيانات: © OpenStreetMap contributors · ODbL",color=Soft.copy(alpha=.7f),fontSize=9.sp,modifier=Modifier.fillMaxWidth().padding(bottom=4.dp),textAlign=androidx.compose.ui.text.style.TextAlign.Center)
             }
             if(error!=null) Surface(color=Color(0xFF7D243B),shape=RoundedCornerShape(14.dp),modifier=Modifier.align(Alignment.TopCenter).padding(12.dp)) { Text(error!!,color=White,fontSize=11.sp,modifier=Modifier.padding(12.dp)) }
             AnimatedVisibility(visible=showPlaces,modifier=Modifier.fillMaxSize()) {
@@ -254,7 +261,7 @@ private fun HamedDriverApp() {
                                         map?.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.newLatLngZoom(LatLng(c.latitude,c.longitude),15.0))
                                         if(DriverLocation.current!=null) requestRoute(c)
                                     },onExclude={
-                                        excluded=excluded+c.id;prefs.edit().putStringSet("excluded",excluded).apply();recalculate()
+                                        excludedUntil=excludedUntil+(c.id to (System.currentTimeMillis()+30*60*1000));prefs.edit().putString("excluded_until",JSONObject(excludedUntil.mapValues { e -> e.value.toString() }).toString()).apply();recalculate()
                                     })
                                 }
                             }
