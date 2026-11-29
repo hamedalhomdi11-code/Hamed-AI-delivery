@@ -375,7 +375,7 @@ private fun HamedDriverApp() {
                             else if(ContextCompat.checkSelfPermission(context,Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED || ContextCompat.checkSelfPermission(context,Manifest.permission.ACCESS_COARSE_LOCATION)==PackageManager.PERMISSION_GRANTED) DriverLocation.start(context)
                             else permission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION))
                         }
-                        GlowButton("⌖","التجمعات") { showPlaces=true }
+                        if(!orderActive) GlowButton("⌖","التجمعات") { showPlaces=true }
                         GlowButton("↓","حفظ المنطقة") { downloadOfflineArea() }
                     }
                     Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
