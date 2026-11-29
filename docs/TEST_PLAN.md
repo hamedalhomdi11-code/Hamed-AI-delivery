@@ -9,9 +9,11 @@
 - [ ] Launcher icon appears in app drawer and launcher.
 
 ## Device acceptance before adding live tracking
+- [x] Permission prompts are triggered only after the driver taps the location action.
 - [ ] Permission prompts explain purpose before requesting access.
 - [ ] Location collection is off by default.
-- [ ] Tracking can be started and stopped by the driver.
+- [x] Foreground location updates can be started by the driver.
+- [ ] Tracking can be stopped by the driver with an explicit in-app control.
 - [ ] Active tracking has a persistent notification.
 - [ ] Battery and background restrictions are tested on multiple OEM devices.
 
