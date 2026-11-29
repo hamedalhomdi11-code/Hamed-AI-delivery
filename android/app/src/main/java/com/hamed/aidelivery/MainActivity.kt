@@ -292,6 +292,11 @@ private fun HamedDriverApp() {
         speechEngine?.language=if(arabic) Locale("ar","SA") else Locale.US
     }
 
+    // Spoken status updates complement turn-by-turn guidance; voice remains controlled by the existing voice switch.
+    fun announceClusterEvent(arText:String,enText:String,utteranceId:String) {
+        if(voiceEnabled) speechEngine?.speak(if(arabic) arText else enText,TextToSpeech.QUEUE_FLUSH,null,utteranceId)
+    }
+
     fun recalculate(additionalExcluded:Set<String> = emptySet()) {
         val loc=DriverLocation.current ?: return
         clusters=DriverDatabase.restaurantClusters(loc.latitude,loc.longitude,excluded+additionalExcluded)
@@ -300,7 +305,11 @@ private fun HamedDriverApp() {
             val best=clusters.firstOrNull()
             val old=target
             if(best!=null && (old==null || old.id !in clusters.map { it.id })) {
-                if(old?.id!=best.id) { target=best; route=null; targetArrivalAt=0L; dwellSecondsLeft=300; lastAutoSwitch=now; status="تم اختيار أفضل تجمع قريب؛ جارٍ توجيهك" }
+                if(old?.id!=best.id) {
+                    target=best; route=null; targetArrivalAt=0L; dwellSecondsLeft=300; lastAutoSwitch=now
+                    status=if(arabic) "تم اختيار أقرب تجمع مناسب؛ جارٍ توجيهك" else "Nearest suitable hotspot selected; navigating"
+                    announceClusterEvent("تم اختيار تجمع ${best.label} ويضم ${best.count} مطعماً. جارٍ توجيهك إليه.","${best.label} selected, with ${best.count} restaurants. Navigating to the hotspot.","cluster-selected-${best.id}")
+                }
             }
         }
     }
@@ -431,6 +440,7 @@ private fun HamedDriverApp() {
                         if(distance<=CourierRules.arrivalRadiusMeters(selected.radiusMeters)) {
                             targetArrivalAt=now;dwellSecondsLeft=300
                             status=if(arabic) "وصلت إلى التجمع؛ بدأ عداد الخمس دقائق ولن يتوقف بالمغادرة" else "Hotspot reached; timer continues while moving"
+                            announceClusterEvent("وصلت إلى ${selected.label}. يوجد ${selected.count} مطعماً في هذا التجمع. بدأ عداد الانتظار خمس دقائق.","You have reached ${selected.label}. This hotspot has ${selected.count} restaurants. The five-minute wait timer has started.","cluster-arrived-${selected.id}")
                         }
                     }
                 }
@@ -441,6 +451,7 @@ private fun HamedDriverApp() {
                         prefs.edit().putString("excluded_until",JSONObject(excludedUntil.mapValues { it.value.toString() }).toString()).apply()
                         target=null;route=null;targetArrivalAt=0L;dwellSecondsLeft=300
                         status=if(arabic) "انتهت خمس دقائق دون طلب؛ استُبعد التجمع 15 دقيقة ويجري اختيار التالي" else "Five minutes elapsed; hotspot excluded for 15 minutes"
+                        announceClusterEvent("انتهى وقت الانتظار دون طلب. تم استبعاد هذا التجمع مؤقتاً، ويجري اختيار التجمع التالي.","The wait ended without an order. This hotspot is temporarily excluded; selecting the next one.","cluster-wait-expired-${selected.id}")
                         recalculate(setOf(selected.id))
                         break
                     }
@@ -879,6 +890,10 @@ private fun addMapLayers(style:Style) {
     style.addSource(GeoJsonSource("hamed-alternatives",empty))
     style.addLayer(CircleLayer("hamed-cluster-glow","hamed-clusters").withProperties(circleRadius(17f),circleColor("#18E6FF"),circleOpacity(.22f)))
     style.addLayer(CircleLayer("hamed-cluster-dot","hamed-clusters").withProperties(circleRadius(7f),circleColor("#087BFF"),circleStrokeColor("#FFFFFF"),circleStrokeWidth(2f)))
+    style.addLayer(SymbolLayer("hamed-cluster-count","hamed-clusters").withProperties(
+        textField("{count}"),textSize(10f),textColor("#FFFFFF"),textHaloColor("#06305F"),
+        textHaloWidth(1.5f),textAllowOverlap(true),textRotationAlignment("map")
+    ))
     style.addLayer(LineLayer("hamed-route-alternatives","hamed-alternatives").withProperties(lineColor("#AAB8CF"),lineWidth(4f),lineCap("round"),lineJoin("round"),org.maplibre.android.style.layers.PropertyFactory.lineOpacity(0.38f)))
     style.addLayer(LineLayer("hamed-route-left","hamed-left").withProperties(lineColor("#087BFF"),lineWidth(6f),lineCap("round"),lineJoin("round")))
     style.addLayer(LineLayer("hamed-route-done","hamed-done").withProperties(lineColor("#18E6FF"),lineWidth(6f),lineCap("round"),lineJoin("round")))
