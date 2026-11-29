@@ -5,7 +5,7 @@
 - [x] Gradle configuration resolves with pinned Android Gradle Plugin and Kotlin versions.
 - [x] `testDebugUnitTest` and `assembleDebug` complete successfully in GitHub Actions.
 - [x] Debug APK is uploaded as a workflow artifact.
-- [x] Unit tests cover shift-duration formatting and earnings-input sanitization.
+- [x] Unit tests cover shift-duration formatting, earnings-input sanitization, and precise/approximate location-provider selection.
 
 ## Android device acceptance (not yet completed)
 
@@ -18,7 +18,7 @@
 - [ ] Screen remains awake while the app is foregrounded and releases the keep-screen-on flag after leaving the app.
 - [ ] Location permission is requested only after the driver taps the location action.
 - [ ] Location collection is off by default.
-- [ ] Granting permission starts location updates; denying permission leaves tracking off.
+- [ ] Granting precise permission uses GPS when available; approximate permission uses the network provider when available; denying permission leaves tracking off.
 - [ ] Location updates continue when switching between app tabs.
 - [ ] Manual stop and app-background stop both release location updates.
 - [ ] Battery use and GPS stability are measured on multiple OEM devices.
