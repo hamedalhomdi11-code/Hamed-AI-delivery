@@ -102,4 +102,18 @@ class DriverCoreTest {
         assertTrue(CourierRules.resetRadiusMeters(600.0)>CourierRules.arrivalRadiusMeters(600.0))
     }
 
+    @Test fun routeDeviationUsesDistanceToRoadSegmentNotOnlySparseVertices() {
+        val route=listOf(24.0 to 46.0,24.02 to 46.0)
+        val onRoad=nearestRouteDistance(route,24.01,46.0001)
+        val offRoad=nearestRouteDistance(route,24.01,46.002)
+        assertTrue(onRoad<15.0)
+        assertTrue(offRoad>150.0)
+    }
+
+    @Test fun routeBearingPointsAlongTheNextRoadSegment() {
+        val east=listOf(24.0 to 46.0,24.0 to 46.01)
+        val bearing=routeBearing(east,0)
+        assertTrue(bearing in 80f..100f)
+    }
+
 }
