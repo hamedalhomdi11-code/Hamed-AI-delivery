@@ -178,8 +178,8 @@ class DriverCoreTest {
         val route=listOf(24.0 to 46.0,24.001 to 46.0,24.001 to 46.001)
         val beforeTurn=routeBearingAtDistance(route,routeLengthMeters(route)*0.45)
         val afterTurn=routeBearingAtDistance(route,routeLengthMeters(route)*0.80)
-        assertTrue(beforeTurn in 80f..100f)
-        assertTrue(afterTurn in 0f..100f)
+        assertTrue(beforeTurn in 0f..20f)
+        assertTrue(afterTurn in 80f..100f)
     }
 
 }
