@@ -179,20 +179,6 @@ private fun HomeScreen(onOpenTasks: () -> Unit) {
             )
         }
     }
-    val permissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) { grants ->
-        permissionGranted = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
-            grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
-        if (!permissionGranted) {
-            locationStatus = "لم يتم منح إذن الموقع"
-        } else {
-            startLocationUpdates()
-        }
-    }
-    DisposableEffect(locationManager) {
-        onDispose { locationManager.removeUpdates(locationListener) }
-    }
     @SuppressLint("MissingPermission")
     fun startLocationUpdates() {
         if (!permissionGranted) return
@@ -214,6 +200,20 @@ private fun HomeScreen(onOpenTasks: () -> Unit) {
             isLocationTracking = false
             locationStatus = "تعذر الوصول إلى الموقع؛ تحقق من الأذونات"
         }
+    }
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        permissionGranted = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        if (!permissionGranted) {
+            locationStatus = "لم يتم منح إذن الموقع"
+        } else {
+            startLocationUpdates()
+        }
+    }
+    DisposableEffect(locationManager) {
+        onDispose { locationManager.removeUpdates(locationListener) }
     }
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(24.dp)) {
