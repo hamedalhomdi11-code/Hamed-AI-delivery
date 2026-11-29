@@ -285,7 +285,11 @@ private fun HamedDriverApp() {
 
     LaunchedEffect(Unit) {
         if(places.isEmpty()) status="تعذر تحميل قاعدة الرياض المدمجة"
-        else recalculate()
+        else { status="تم تحميل قاعدة الرياض: ${dbStats.totalRecords} سجل"; recalculate() }
+    }
+    LaunchedEffect(target?.id,workActive,orderActive) {
+        val selected=target
+        if(workActive && !orderActive && selected!=null && route==null && !busy && DriverLocation.current!=null) requestRoute(selected)
     }
     LaunchedEffect(DriverLocation.current?.latitude,DriverLocation.current?.longitude) {
         val loc=DriverLocation.current ?: return@LaunchedEffect
