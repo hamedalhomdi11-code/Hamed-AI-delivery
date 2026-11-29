@@ -321,7 +321,11 @@ private fun HamedDriverApp() {
                 if(requestToken==routeRequestToken && target?.id==destination.id && (workActive || orderActive || externalNavigationActive)) {
                     route=calculated
                     routeIndex=0
-                    status=if(arabic) "تم حساب المسار داخل التطبيق" else "Route calculated in-app"
+                    status=if(arabic) {
+                        if(calculated.alternatives.isNotEmpty()) "تم العثور على مسار أمامي و${calculated.alternatives.size} مسارات بديلة" else "تم حساب المسار الأمامي"
+                    } else {
+                        if(calculated.alternatives.isNotEmpty()) "Forward route found with ${calculated.alternatives.size} alternatives" else "Forward route calculated"
+                    }
                 }
             } catch(e:Exception) {
                 if(requestToken==routeRequestToken) error=e.message ?: "تعذر حساب المسار"
@@ -721,6 +725,16 @@ private fun comicEnglish(instruction:String):String {
                 color=Cyan,
                 trackColor=White.copy(alpha=.14f)
             )
+            route.alternatives.take(2).forEachIndexed { alternativeIndex, alternative ->
+                val deltaMinutes=((alternative.durationSeconds-route.durationSeconds)/60.0).roundToInt()
+                val label=when {
+                    deltaMinutes<0 -> if(arabic) "أسرع بـ ${-deltaMinutes} د" else "${-deltaMinutes} min faster"
+                    deltaMinutes>0 -> if(arabic) "أبطأ بـ $deltaMinutes د" else "$deltaMinutes min slower"
+                    else -> if(arabic) "وقت مشابه" else "Similar time"
+                }
+                Text((if(arabic) "مسار بديل ${alternativeIndex+1}: " else "Alternative ${alternativeIndex+1}: ")+label,
+                    color=Soft.copy(alpha=.92f),fontSize=9.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+            }
             val next=route.instructions.firstOrNull { it.atRouteIndex>=index }
             if(next!=null) Text(
                 (if(arabic) "التالي: " else "Next: ")+next.text,
@@ -854,8 +868,10 @@ private fun addMapLayers(style:Style) {
     style.addSource(GeoJsonSource("hamed-clusters",empty))
     style.addSource(GeoJsonSource("hamed-done",empty))
     style.addSource(GeoJsonSource("hamed-left",empty))
+    style.addSource(GeoJsonSource("hamed-alternatives",empty))
     style.addLayer(CircleLayer("hamed-cluster-glow","hamed-clusters").withProperties(circleRadius(17f),circleColor("#18E6FF"),circleOpacity(.22f)))
     style.addLayer(CircleLayer("hamed-cluster-dot","hamed-clusters").withProperties(circleRadius(7f),circleColor("#087BFF"),circleStrokeColor("#FFFFFF"),circleStrokeWidth(2f)))
+    style.addLayer(LineLayer("hamed-route-alternatives","hamed-alternatives").withProperties(lineColor("#AAB8CF"),lineWidth(4f),lineCap("round"),lineJoin("round"),org.maplibre.android.style.layers.PropertyFactory.lineOpacity(0.38f)))
     style.addLayer(LineLayer("hamed-route-left","hamed-left").withProperties(lineColor("#087BFF"),lineWidth(6f),lineCap("round"),lineJoin("round")))
     style.addLayer(LineLayer("hamed-route-done","hamed-done").withProperties(lineColor("#18E6FF"),lineWidth(6f),lineCap("round"),lineJoin("round")))
     style.addLayer(CircleLayer("hamed-user-halo","hamed-user").withProperties(circleRadius(15f),circleColor("#18E6FF"),circleOpacity(.22f)))
@@ -890,6 +906,7 @@ private fun clearRouteSources(map:MapLibreMap) {
     val empty="""{"type":"FeatureCollection","features":[]}"""
     map.style?.getSourceAs<GeoJsonSource>("hamed-done")?.setGeoJson(empty)
     map.style?.getSourceAs<GeoJsonSource>("hamed-left")?.setGeoJson(empty)
+    map.style?.getSourceAs<GeoJsonSource>("hamed-alternatives")?.setGeoJson(empty)
 }
 
 private fun updateRouteSources(map:MapLibreMap,route:RoutePlan,progressMeters:Double) {
@@ -898,14 +915,21 @@ private fun updateRouteSources(map:MapLibreMap,route:RoutePlan,progressMeters:Do
     val progress=routeProgressAtDistance(points,progressMeters)
     val split=progress.segmentIndex
     val pivot=progress.point
-    fun line(items:List<Pair<Double,Double>>):String {
-        if(items.size<2) return """{"type":"FeatureCollection","features":[]}"""
+    fun feature(items:List<Pair<Double,Double>>):JSONObject? {
+        if(items.size<2) return null
         val coords=JSONArray();items.forEach{coords.put(JSONArray().put(it.second).put(it.first))}
-        val feature=JSONObject().put("type","Feature").put("geometry",JSONObject().put("type","LineString").put("coordinates",coords)).put("properties",JSONObject())
-        return JSONObject().put("type","FeatureCollection").put("features",JSONArray().put(feature)).toString()
+        return JSONObject().put("type","Feature").put("geometry",JSONObject().put("type","LineString").put("coordinates",coords)).put("properties",JSONObject())
+    }
+    fun collection(items:List<Pair<Double,Double>>):String {
+        val f=feature(items) ?: return """{"type":"FeatureCollection","features":[]}"""
+        return JSONObject().put("type","FeatureCollection").put("features",JSONArray().put(f)).toString()
     }
     val done=points.take(split+1).dropLast(1)+pivot
     val left=listOf(pivot)+points.drop(split+1)
-    map.style?.getSourceAs<GeoJsonSource>("hamed-done")?.setGeoJson(line(done))
-    map.style?.getSourceAs<GeoJsonSource>("hamed-left")?.setGeoJson(line(left))
+    map.style?.getSourceAs<GeoJsonSource>("hamed-done")?.setGeoJson(collection(done))
+    map.style?.getSourceAs<GeoJsonSource>("hamed-left")?.setGeoJson(collection(left))
+    val alternativeFeatures=JSONArray()
+    route.alternatives.forEach { alternative -> feature(alternative.coordinates)?.let(alternativeFeatures::put) }
+    val alternatives=JSONObject().put("type","FeatureCollection").put("features",alternativeFeatures)
+    map.style?.getSourceAs<GeoJsonSource>("hamed-alternatives")?.setGeoJson(alternatives.toString())
 }
