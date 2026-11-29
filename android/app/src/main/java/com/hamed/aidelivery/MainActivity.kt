@@ -256,7 +256,9 @@ private fun HamedDriverApp() {
     val interpolatedGpsLongitude by animateFloatAsState(targetValue=gpsLongitudeTarget,animationSpec=tween(700),label="gps-interpolation-longitude")
     val smoothLatitude=(displayedRoutePoint?.first ?: interpolatedGpsLatitude.toDouble()).toFloat()
     val smoothLongitude=(displayedRoutePoint?.second ?: interpolatedGpsLongitude.toDouble()).toFloat()
-    val rawHeading=route?.let { routeBearingAtDistance(it.coordinates,animatedRouteDistance.toDouble(),gpsFix?.bearing ?: 0f) } ?: (gpsFix?.bearing ?: 0f)
+    // Prefer the filtered direction of actual forward motion; use road bearing only while stopped or GPS heading is unreliable.
+    val routeHeading=route?.let { routeBearingAtDistance(it.coordinates,animatedRouteDistance.toDouble(),gpsFix?.bearing ?: 0f) } ?: (gpsFix?.bearing ?: 0f)
+    val rawHeading=gpsFix?.takeIf { it.hasBearing() && it.hasSpeed() && it.speed>1.5f && it.accuracy<=35f }?.bearing ?: routeHeading
     var headingTarget by remember { mutableFloatStateOf(rawHeading) }
     LaunchedEffect(rawHeading) {
         val delta=((rawHeading-headingTarget+540f)%360f)-180f
@@ -275,7 +277,7 @@ private fun HamedDriverApp() {
                 if(lat.isFinite() && lon.isFinite()) {
                     DriverLocation.current=Location("hamed-service").apply {
                         latitude=lat;longitude=lon;accuracy=intent.getFloatExtra("accuracy",50f)
-                        time=intent.getLongExtra("time",System.currentTimeMillis()); if(intent.getBooleanExtra("has_bearing",false)) bearing=intent.getFloatExtra("bearing",0f)
+                        time=intent.getLongExtra("time",System.currentTimeMillis()); if(intent.getBooleanExtra("has_bearing",false)) bearing=intent.getFloatExtra("bearing",0f); speed=intent.getFloatExtra("speed",0f)
                     }
                     DriverLocation.tracking=true
                     DriverLocation.message="دقة الموقع ±${DriverLocation.current?.accuracy?.toInt() ?: 0} م · تتبع بالخلفية"
