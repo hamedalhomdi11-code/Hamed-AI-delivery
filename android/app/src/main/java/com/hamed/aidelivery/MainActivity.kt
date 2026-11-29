@@ -10,6 +10,8 @@ import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Bundle
 import android.os.Looper
 import android.speech.tts.TextToSpeech
@@ -49,6 +51,9 @@ import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.Style
+import org.maplibre.android.offline.OfflineManager
+import org.maplibre.android.offline.OfflineRegion
+import org.maplibre.android.offline.OfflineTilePyramidRegionDefinition
 import org.maplibre.android.style.layers.CircleLayer
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.PropertyFactory.circleColor
@@ -154,6 +159,9 @@ private fun HamedDriverApp() {
     var offRouteCount by remember { mutableIntStateOf(0) }
     var spokenInstructionIndex by remember { mutableIntStateOf(-1) }
     var speechEngine by remember { mutableStateOf<TextToSpeech?>(null) }
+    var offlineBusy by remember { mutableStateOf(false) }
+    var offlineProgress by remember { mutableIntStateOf(0) }
+    var offlineStatus by remember { mutableStateOf("") }
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
 
     DisposableEffect(context) {
@@ -205,6 +213,56 @@ private fun HamedDriverApp() {
             try { route=RiyadhRouter.route(loc.latitude,loc.longitude,destination.latitude,destination.longitude);routeIndex=0;status="تم حساب المسار داخل التطبيق" }
             catch(e:Exception){error=e.message ?: "تعذر حساب المسار"}
             finally {busy=false}
+        }
+    }
+
+    fun downloadOfflineArea() {
+        val loc=DriverLocation.current ?: run { error="حدد موقعك قبل حفظ الخريطة"; return }
+        val connectivity=context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val caps=connectivity.getNetworkCapabilities(connectivity.activeNetwork)
+        if(caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)!=true) {
+            error="حفظ الخرائط متاح عبر Wi‑Fi فقط لتوفير بياناتك"
+            return
+        }
+        if(offlineBusy) return
+        offlineBusy=true;offlineProgress=0;offlineStatus="جارٍ تجهيز خريطة محيطك..."
+        val bounds=org.maplibre.android.geometry.LatLngBounds.Builder()
+            .include(LatLng(loc.latitude+0.012,loc.longitude+0.015))
+            .include(LatLng(loc.latitude-0.012,loc.longitude-0.015))
+            .build()
+        val definition=OfflineTilePyramidRegionDefinition(
+            "https://tiles.openfreemap.org/styles/dark",bounds,10.0,15.0,1.0f
+        )
+        val metadata=JSONObject().put("name","Hamed Riyadh courier area").put("createdAt",System.currentTimeMillis()).toString().toByteArray()
+        try {
+            OfflineManager.getInstance(context).createOfflineRegion(definition,metadata,object:OfflineManager.CreateOfflineRegionCallback {
+                override fun onCreate(region:OfflineRegion) {
+                    region.setObserver(object:OfflineRegion.OfflineRegionObserver {
+                        override fun onStatusChanged(status:org.maplibre.android.offline.OfflineRegionStatus) {
+                            val total=status.requiredResourceCount
+                            offlineProgress=if(total>0) ((status.completedResourceCount*100)/total).toInt().coerceIn(0,100) else 0
+                            offlineStatus=if(status.isComplete) {
+                                offlineBusy=false
+                                region.setDownloadState(OfflineRegion.STATE_INACTIVE)
+                                "تم حفظ خريطة محيطك للعمل دون إنترنت"
+                            } else "حفظ الخريطة: $offlineProgress%"
+                        }
+                        override fun onError(error:org.maplibre.android.offline.OfflineRegionError) {
+                            offlineBusy=false;offlineStatus="تعذر حفظ بعض موارد الخريطة"
+                        }
+                        override fun mapboxTileCountLimitExceeded(limit:Long) {
+                            offlineBusy=false;region.setDownloadState(OfflineRegion.STATE_INACTIVE)
+                            offlineStatus="تم إيقاف التنزيل لحماية حدّ البلاطات ($limit)"
+                        }
+                    })
+                    region.setDownloadState(OfflineRegion.STATE_ACTIVE)
+                }
+                override fun onError(error:String) {
+                    offlineBusy=false;offlineStatus="تعذر بدء حفظ الخريطة"
+                }
+            })
+        } catch(e:Exception) {
+            offlineBusy=false;offlineStatus="تعذر حفظ الخريطة: ${e.message}"
         }
     }
 
@@ -275,8 +333,10 @@ private fun HamedDriverApp() {
                             else permission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION))
                         }
                         GlowButton("⌖","التجمعات") { showPlaces=true }
+                        GlowButton("↓","حفظ المنطقة") { downloadOfflineArea() }
                     }
                     Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                        if(offlineStatus.isNotBlank()) Surface(color=Deep.copy(alpha=.94f),shape=RoundedCornerShape(12.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Cyan.copy(alpha=.35f))) { Text(offlineStatus,color=if(offlineBusy)Cyan else Lime,fontSize=10.sp,modifier=Modifier.padding(horizontal=12.dp,vertical=8.dp)) }
                         if(route!=null && target!=null) RouteCard(route!!,routeIndex,target!!,onStop={route=null;target=null;spokenInstructionIndex=-1})
                         TargetCard(target,clusters.size,autoMode,onNavigate={target?.let(::requestRoute)},onExclude={
                             target?.let { excludedUntil=excludedUntil+(it.id to (System.currentTimeMillis()+30*60*1000)); prefs.edit().putString("excluded_until",JSONObject(excludedUntil.mapValues { e -> e.value.toString() }).toString()).apply();target=null;route=null;recalculate() }
