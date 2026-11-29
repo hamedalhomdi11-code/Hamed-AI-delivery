@@ -1,0 +1,134 @@
+package com.hamed.aidelivery
+
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.FormBody
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONObject
+import java.util.concurrent.TimeUnit
+import kotlin.math.*
+
+data class FoodPlace(val id: String,val name: String,val latitude: Double,val longitude: Double,val kind: String)
+data class RestaurantCluster(val id: String,val latitude: Double,val longitude: Double,val places: List<FoodPlace>,val score: Double) {
+    val count: Int get() = places.size
+    val label: String get() = places.firstOrNull()?.name?.let { "$it + \${count - 1}" } ?: "تجمع مطاعم"
+}
+data class RoutePlan(val coordinates: List<Pair<Double, Double>>,val distanceMeters: Double,val durationSeconds: Double)
+
+object DriverDatabase {
+    private const val DB_NAME = "hamed_riyadh_places.db"
+    @Volatile private var helper: PlacesDb? = null
+    fun init(context: Context) { if (helper == null) synchronized(this) { if (helper == null) helper = PlacesDb(context.applicationContext) } }
+    fun all(): List<FoodPlace> = helper?.all() ?: emptyList()
+    fun replace(items: List<FoodPlace>) { helper?.replace(items) }
+    private class PlacesDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, 1) {
+        override fun onCreate(db: SQLiteDatabase) {
+            db.execSQL("CREATE TABLE places(id TEXT PRIMARY KEY, name TEXT NOT NULL, lat REAL NOT NULL, lon REAL NOT NULL, kind TEXT NOT NULL, updated INTEGER NOT NULL)")
+            db.execSQL("CREATE INDEX places_geo ON places(lat, lon)")
+        }
+        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {}
+        fun all(): List<FoodPlace> {
+            val result = mutableListOf<FoodPlace>()
+            readableDatabase.rawQuery("SELECT id,name,lat,lon,kind FROM places", null).use { c ->
+                while (c.moveToNext()) result += FoodPlace(c.getString(0), c.getString(1), c.getDouble(2), c.getDouble(3), c.getString(4))
+            }
+            return result
+        }
+        fun replace(items: List<FoodPlace>) {
+            val db = writableDatabase
+            db.beginTransaction()
+            try {
+                db.delete("places", null, null)
+                val now = System.currentTimeMillis()
+                items.forEach { p -> db.execSQL("INSERT OR REPLACE INTO places VALUES(?,?,?,?,?,?)", arrayOf(p.id,p.name,p.latitude,p.longitude,p.kind,now)) }
+                db.setTransactionSuccessful()
+            } finally { db.endTransaction() }
+        }
+    }
+}
+
+object RiyadhFoodSource {
+    private const val QUERY = """[out:json][timeout:45];(
+      node["amenity"~"^(restaurant|fast_food|cafe|food_court)$"](24.35,46.25,25.15,47.20);
+      way["amenity"~"^(restaurant|fast_food|cafe|food_court)$"](24.35,46.25,25.15,47.20);
+      relation["amenity"~"^(restaurant|fast_food|cafe|food_court)$"](24.35,46.25,25.15,47.20);
+    );out center tags;"""
+    private val client = OkHttpClient.Builder().connectTimeout(20,TimeUnit.SECONDS).readTimeout(60,TimeUnit.SECONDS).callTimeout(75,TimeUnit.SECONDS).build()
+    suspend fun refresh(): List<FoodPlace> = withContext(Dispatchers.IO) {
+        val body = FormBody.Builder().add("data", QUERY).build()
+        val request = Request.Builder().url("https://overpass-api.de/api/interpreter").header("User-Agent","Hamed-AI-Delivery/0.2 (Riyadh courier map)").post(body).build()
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) error("مصدر بيانات المطاعم غير متاح (\${response.code})")
+            val json = JSONObject(response.body?.string() ?: error("استجابة فارغة"))
+            val arr = json.optJSONArray("elements") ?: return@withContext emptyList()
+            val result = ArrayList<FoodPlace>(arr.length())
+            for (i in 0 until arr.length()) {
+                val item = arr.getJSONObject(i)
+                val tags = item.optJSONObject("tags") ?: continue
+                val center = item.optJSONObject("center")
+                val lat = if (item.has("lat")) item.optDouble("lat") else center?.optDouble("lat") ?: continue
+                val lon = if (item.has("lon")) item.optDouble("lon") else center?.optDouble("lon") ?: continue
+                if (!lat.isFinite() || !lon.isFinite()) continue
+                val name = tags.optString("name").ifBlank { tags.optString("name:ar").ifBlank { tags.optString("cuisine").ifBlank { "مطعم بدون اسم" } } }
+                result += FoodPlace("\${item.optString("type")}/\${item.optLong("id")}",name,lat,lon,tags.optString("amenity","restaurant"))
+            }
+            result.distinctBy { it.id }.also { DriverDatabase.replace(it) }
+        }
+    }
+}
+
+object ClusterEngine {
+    fun build(places: List<FoodPlace>,originLat: Double,originLon: Double,excluded: Set<String>): List<RestaurantCluster> {
+        val remaining = places.toMutableSet()
+        val clusters = mutableListOf<RestaurantCluster>()
+        while (remaining.isNotEmpty()) {
+            val seed = remaining.first()
+            val nearby = remaining.filter { distance(seed.latitude,seed.longitude,it.latitude,it.longitude) <= 350.0 }
+            remaining.removeAll(nearby.toSet())
+            if (nearby.size < 2) continue
+            val lat = nearby.map { it.latitude }.average()
+            val lon = nearby.map { it.longitude }.average()
+            val id = nearby.map { it.id }.sorted().joinToString("|").hashCode().toUInt().toString(16)
+            if (id in excluded) continue
+            val meters = distance(originLat,originLon,lat,lon)
+            val score = nearby.size.toDouble() * 100.0 / (1.0 + meters / 1000.0)
+            clusters += RestaurantCluster(id,lat,lon,nearby,score)
+        }
+        return clusters.sortedByDescending { it.score }
+    }
+    fun distance(aLat: Double,aLon: Double,bLat: Double,bLon: Double): Double {
+        val r=6371000.0; val dLat=Math.toRadians(bLat-aLat); val dLon=Math.toRadians(bLon-aLon)
+        val x=sin(dLat/2).pow(2)+cos(Math.toRadians(aLat))*cos(Math.toRadians(bLat))*sin(dLon/2).pow(2)
+        return 2*r*asin(sqrt(x.coerceIn(0.0,1.0)))
+    }
+}
+
+object RiyadhRouter {
+    private val client=OkHttpClient.Builder().connectTimeout(12,TimeUnit.SECONDS).readTimeout(25,TimeUnit.SECONDS).build()
+    suspend fun route(fromLat:Double,fromLon:Double,toLat:Double,toLon:Double):RoutePlan=withContext(Dispatchers.IO) {
+        val url="https://router.project-osrm.org/route/v1/driving/$fromLon,$fromLat;$toLon,$toLat?overview=full&geometries=geojson&steps=true"
+        val request=Request.Builder().url(url).header("User-Agent","Hamed-AI-Delivery/0.2").build()
+        client.newCall(request).execute().use { response ->
+            if(!response.isSuccessful) error("تعذر حساب المسار (\${response.code})")
+            val root=JSONObject(response.body?.string() ?: error("استجابة مسار فارغة"))
+            val route=root.optJSONArray("routes")?.optJSONObject(0) ?: error("لم يتم العثور على مسار")
+            val coords=route.getJSONObject("geometry").getJSONArray("coordinates")
+            val points=ArrayList<Pair<Double,Double>>(coords.length())
+            for(i in 0 until coords.length()){val c=coords.getJSONArray(i);points+=c.getDouble(1) to c.getDouble(0)}
+            RoutePlan(points,route.optDouble("distance"),route.optDouble("duration"))
+        }
+    }
+}
+
+fun nearestRouteIndex(route:List<Pair<Double,Double>>,lat:Double,lon:Double):Int {
+    if(route.isEmpty()) return 0
+    var best=0;var bestDistance=Double.MAX_VALUE
+    route.forEachIndexed{i,p->val d=ClusterEngine.distance(lat,lon,p.first,p.second);if(d<bestDistance){bestDistance=d;best=i}}
+    return best
+}
+fun formatDistance(meters:Double):String=if(meters>=1000)String.format(java.util.Locale.US,"%.1f كم",meters/1000) else "\${meters.toInt()} م"
+fun formatDuration(seconds:Double):String {val mins=(seconds/60).roundToInt();return if(mins<60)"$mins د" else "\${mins/60} س \${mins%60} د"}
