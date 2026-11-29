@@ -354,7 +354,7 @@ object RiyadhRouter {
 
     private suspend fun fetchCandidates(fromLat:Double,fromLon:Double,toLat:Double,toLon:Double,startBearing:Float?,constrained:Boolean):List<Candidate> = withContext(Dispatchers.IO) {
         val bearingQuery=if(constrained) startBearing?.takeIf { it.isFinite() }?.let { "&bearings=${((it.toInt()%360)+360)%360},75;" } ?: "" else ""
-        val url="https://router.project-osrm.org/route/v1/driving/$fromLon,$fromLat;$toLon,$toLat?overview=full&geometries=geojson&steps=true&alternatives=3&continue_straight=false$ bearingQuery".replace("$ ","")
+        val url="https://router.project-osrm.org/route/v1/driving/$fromLon,$fromLat;$toLon,$toLat?overview=full&geometries=geojson&steps=true&alternatives=3&continue_straight=false${bearingQuery}"
         val request=Request.Builder().url(url).header("User-Agent","Hamed-AI-Delivery/0.3").build()
         client.newCall(request).execute().use { response ->
             if(!response.isSuccessful) emptyList()
