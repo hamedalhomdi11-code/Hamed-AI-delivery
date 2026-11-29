@@ -158,7 +158,7 @@ object RiyadhFoodSource {
 
 object CourierRules {
     const val WAIT_WITHOUT_ORDER_MS=5*60*1000L
-    const val AUTOMATIC_EXCLUSION_MS=15*60*1000L
+    const val AUTOMATIC_EXCLUSION_MS=5*60*1000L
     const val MANUAL_EXCLUSION_MS=10*60*1000L
     const val ARRIVAL_RADIUS_METERS=120.0
     const val ARRIVAL_RESET_RADIUS_METERS=220.0
