@@ -167,7 +167,7 @@ private object DriverLocation {
         val lon=prefs.getString("lon",null)?.toDoubleOrNull()
         if(lat!=null && lon!=null) current=Location("hamed-service").apply {
             latitude=lat;longitude=lon;accuracy=prefs.getFloat("accuracy",50f)
-            time=prefs.getLong("time",System.currentTimeMillis()); if(prefs.getBoolean("has_bearing",false)) bearing=prefs.getFloat("bearing",0f)
+            time=prefs.getLong("time",System.currentTimeMillis()); if(prefs.getBoolean("has_bearing",false)) bearing=prefs.getFloat("bearing",0f); speed=prefs.getFloat("speed",0f)
         }
         val wasTracking=tracking
         tracking=false
