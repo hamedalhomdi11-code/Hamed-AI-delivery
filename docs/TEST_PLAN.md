@@ -13,6 +13,7 @@
 - [ ] Arabic RTL layout is correct on a physical Android device.
 - [ ] Bottom navigation switches sections without crashes.
 - [ ] Independent launcher icon appears correctly on the device.
+- [ ] Destination handoff opens a supported maps/navigation app and passes the entered destination.
 - [ ] Screen remains awake while the app is foregrounded and releases the keep-screen-on flag after leaving the app.
 - [ ] Location permission is requested only after the driver taps the location action.
 - [ ] Location collection is off by default.
