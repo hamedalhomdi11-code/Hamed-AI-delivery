@@ -3,6 +3,9 @@ package com.hamed.aidelivery
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.Intent
+import android.content.BroadcastReceiver
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationListener
@@ -77,9 +80,10 @@ class MainActivity : ComponentActivity() {
         MapLibre.getInstance(this)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         DriverDatabase.init(this)
+        DriverLocation.restore(this)
         setContent { HamedDriverApp() }
     }
-    override fun onPause() { DriverLocation.stop(); window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); super.onPause() }
+    override fun onPause() { window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); super.onPause() }
     override fun onResume() { super.onResume(); window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
 }
 
@@ -87,31 +91,32 @@ private object DriverLocation {
     var current by mutableStateOf<Location?>(null)
     var tracking by mutableStateOf(false)
     var message by mutableStateOf("اضغط تحديد موقعي لبدء التتبع")
-    private var manager: LocationManager? = null
-    private var listener: LocationListener? = null
 
-    @SuppressLint("MissingPermission")
-    fun start(context: Context) {
-        if (tracking) return
-        val lm = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
-        val fine = ContextCompat.checkSelfPermission(context,Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED
-        val provider = when {
-            fine && lm.isProviderEnabled(LocationManager.GPS_PROVIDER) -> LocationManager.GPS_PROVIDER
-            lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER) -> LocationManager.NETWORK_PROVIDER
-            else -> null
+    fun restore(context:Context) {
+        val prefs=context.getSharedPreferences("driver_core_location",Context.MODE_PRIVATE)
+        tracking=prefs.getBoolean("tracking_active",false)
+        val lat=prefs.getString("lat",null)?.toDoubleOrNull()
+        val lon=prefs.getString("lon",null)?.toDoubleOrNull()
+        if(lat!=null && lon!=null) current=Location("hamed-service").apply {
+            latitude=lat;longitude=lon;accuracy=prefs.getFloat("accuracy",50f)
+            time=prefs.getLong("time",System.currentTimeMillis())
         }
-        if (provider == null) { message="فعّل خدمة الموقع في الجهاز"; return }
-        val callback = LocationListener { loc -> current=loc; message="دقة الموقع ±${loc.accuracy.toInt()} م" }
-        try {
-            lm.requestLocationUpdates(provider,3000L,5f,callback,Looper.getMainLooper())
-            manager=lm; listener=callback; tracking=true; message="جارٍ تحديد موقعك..."
-            lm.getLastKnownLocation(provider)?.let { current=it }
-        } catch (_: SecurityException) { message="لم يتم منح إذن الموقع" }
+        message=if(tracking) "تتبع الموقع يعمل في الخلفية" else "اضغط تحديد موقعي لبدء التتبع"
     }
-    fun stop() {
-        if (manager!=null && listener!=null) manager?.removeUpdates(listener!!)
-        manager=null;listener=null;tracking=false
-        if(current==null) message="التتبع متوقف"
+
+    fun start(context:Context) {
+        val fine=ContextCompat.checkSelfPermission(context,Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED
+        val coarse=ContextCompat.checkSelfPermission(context,Manifest.permission.ACCESS_COARSE_LOCATION)==PackageManager.PERMISSION_GRANTED
+        if(!fine && !coarse) { message="لم يتم منح إذن الموقع"; return }
+        try {
+            ContextCompat.startForegroundService(context,Intent(context,LocationTrackingService::class.java))
+            tracking=true;message="التتبع المباشر يعمل مع إشعار دائم"
+        } catch(e:Exception) { message="تعذر تشغيل خدمة الموقع: ${e.message}" }
+    }
+
+    fun stop(context:Context) {
+        context.stopService(Intent(context,LocationTrackingService::class.java))
+        tracking=false;message="تم إيقاف تتبع الموقع"
     }
 }
 
@@ -147,6 +152,26 @@ private fun HamedDriverApp() {
     var spokenInstructionIndex by remember { mutableIntStateOf(-1) }
     var speechEngine by remember { mutableStateOf<TextToSpeech?>(null) }
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
+
+    DisposableEffect(context) {
+        val receiver=object:BroadcastReceiver() {
+            override fun onReceive(ctx:Context?,intent:Intent?) {
+                if(intent?.action!=LocationTrackingService.ACTION_LOCATION) return
+                val lat=intent.getDoubleExtra("lat",Double.NaN)
+                val lon=intent.getDoubleExtra("lon",Double.NaN)
+                if(lat.isFinite() && lon.isFinite()) {
+                    DriverLocation.current=Location("hamed-service").apply {
+                        latitude=lat;longitude=lon;accuracy=intent.getFloatExtra("accuracy",50f)
+                        time=intent.getLongExtra("time",System.currentTimeMillis())
+                    }
+                    DriverLocation.tracking=true
+                    DriverLocation.message="دقة الموقع ±${DriverLocation.current?.accuracy?.toInt() ?: 0} م · تتبع بالخلفية"
+                }
+            }
+        }
+        ContextCompat.registerReceiver(context,receiver,IntentFilter(LocationTrackingService.ACTION_LOCATION),ContextCompat.RECEIVER_NOT_EXPORTED)
+        onDispose { runCatching { context.unregisterReceiver(receiver) } }
+    }
 
     DisposableEffect(context) {
         lateinit var engine:TextToSpeech
@@ -258,7 +283,7 @@ private fun HamedDriverApp() {
                 BottomControls(
                     tracking=DriverLocation.tracking,auto=autoMode,busy=busy,
                     onLocation={
-                        if(DriverLocation.tracking) DriverLocation.stop()
+                        if(DriverLocation.tracking) DriverLocation.stop(context)
                         else if(ContextCompat.checkSelfPermission(context,Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED || ContextCompat.checkSelfPermission(context,Manifest.permission.ACCESS_COARSE_LOCATION)==PackageManager.PERMISSION_GRANTED) DriverLocation.start(context)
                         else permission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION))
                     },
