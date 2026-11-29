@@ -236,7 +236,9 @@ private fun HamedDriverApp() {
     var routeProgressMeters by remember { mutableFloatStateOf(0f) }
     val gpsFix=DriverLocation.current
     // The arrow and route-colour split share one animated distance along the same polyline.
-    val animatedRouteDistance by animateFloatAsState(targetValue=routeProgressMeters,animationSpec=tween(700),label="forward-route-progress")
+    val animatedRouteDistance=androidx.compose.runtime.key(route) {
+        animateFloatAsState(targetValue=routeProgressMeters,animationSpec=tween(700),label="forward-route-progress").value
+    }
     val displayedRoutePoint=remember(route,animatedRouteDistance) {
         route?.let { routeProgressAtDistance(it.coordinates,animatedRouteDistance.toDouble()).point }
     }
@@ -302,7 +304,10 @@ private fun HamedDriverApp() {
         routeRequestToken += 1
         val requestToken=routeRequestToken
         routeProgress=null;routeProgressMeters=0f;routeIndex=0
-        val initialBearing=if(loc.hasBearing() && loc.hasSpeed() && loc.speed>1.5f) loc.bearing else null
+        val forwardBearing=route?.let { routeBearingAtDistance(it.coordinates,routeProgressMeters.toDouble(),loc.bearing) }
+        val gpsBearing=loc.bearing.takeIf { loc.hasBearing() && loc.hasSpeed() && loc.speed>1.5f }
+        val bearingAligned=gpsBearing!=null && forwardBearing!=null && abs(((gpsBearing-forwardBearing+540f)%360f)-180f)<90f
+        val initialBearing=if(bearingAligned) gpsBearing else forwardBearing ?: gpsBearing
         val destinationChanged=target?.id!=destination.id
         target=destination
         if(destinationChanged) { targetArrivalAt=0L;dwellSecondsLeft=300 }
@@ -447,7 +452,7 @@ private fun HamedDriverApp() {
                 if(voiceEnabled) { val spoken=if(arabic) comicArabic(next.text) else comicEnglish(next.text); speechEngine?.speak(spoken,TextToSpeech.QUEUE_FLUSH,null,"maneuver-"+next.atRouteIndex) }
                 spokenInstructionIndex=next.atRouteIndex
             }
-            val deviation=nearestRouteDistance(r.coordinates,loc.latitude,loc.longitude)
+            val deviation=maxOf(nearestRouteDistance(r.coordinates,loc.latitude,loc.longitude),progress.deviationMeters)
             offRouteCount=if(deviation>OffRouteRules.CONSECUTIVE_DEVIATION_METERS && loc.accuracy<=35f) offRouteCount+1 else 0
             val now=System.currentTimeMillis()
             if(OffRouteRules.shouldReroute(deviation,loc.accuracy.toDouble(),offRouteCount,now-lastRerouteAt) && !busy) {
