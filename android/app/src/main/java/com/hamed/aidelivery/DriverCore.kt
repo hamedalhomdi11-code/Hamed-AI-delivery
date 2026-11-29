@@ -154,6 +154,18 @@ object RiyadhFoodSource {
     }
 }
 
+object CourierRules {
+    const val WAIT_WITHOUT_ORDER_MS=5*60*1000L
+    const val AUTOMATIC_EXCLUSION_MS=15*60*1000L
+    const val MANUAL_EXCLUSION_MS=10*60*1000L
+    const val ARRIVAL_RADIUS_METERS=120.0
+    const val ARRIVAL_RESET_RADIUS_METERS=220.0
+    fun waitExpired(arrivalAt:Long,now:Long,orderActive:Boolean):Boolean =
+        !orderActive && arrivalAt>0L && now-arrivalAt>=WAIT_WITHOUT_ORDER_MS
+    fun exclusionUntil(now:Long,manual:Boolean):Long =
+        now+if(manual) MANUAL_EXCLUSION_MS else AUTOMATIC_EXCLUSION_MS
+}
+
 object ClusterEngine {
     // Spatial grid + union-find avoids an O(n²) all-pairs scan on the full Riyadh dataset.
     fun build(places:List<FoodPlace>,originLat:Double,originLon:Double,excluded:Set<String>,neighborhoods:List<RiyadhNeighborhood> = emptyList()):List<RestaurantCluster> {
