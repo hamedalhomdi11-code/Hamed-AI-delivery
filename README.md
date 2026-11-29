@@ -36,7 +36,7 @@ cd android
 gradle testDebugUnitTest assembleDebug
 ```
 
-APK output: `android/app/build/outputs/apk/debug/app-debug.apk`.
+APK outputs are ABI-specific under `android/app/build/outputs/apk/debug/`: `app-arm64-v8a-debug.apk` for modern 64-bit Android phones and `app-armeabi-v7a-debug.apk` for compatible 32-bit ARM phones.
 
 GitHub Actions runs unit tests and assembles the debug APK for main and rebuild branches, then publishes `hamed-ai-delivery-debug`.
 
