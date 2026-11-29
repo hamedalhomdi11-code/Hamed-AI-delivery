@@ -30,7 +30,7 @@ Independent courier navigation and restaurant-cluster discovery app. This codeba
 
 ## Authoritative Riyadh database
 - The app no longer treats Overpass as its primary database and never overwrites the master dataset with a small live query.
-- The Android build downloads the versioned SQLite release asset from the separate `Hamed-Smart-Delivery` data repository, verifies its SHA-256 checksum, and bundles the compressed database in the APK.
+- The Android build downloads the exact verified SQLite artifact from Hamed-Smart-Delivery database workflow run #37 (`fec5d95`), verifies its SHA-256 checksum, expands it into the APK assets, and installs it locally on first launch. The pinned source artifact is republished as the `riyadh-db-current` release asset; reduced rebuilds are not allowed to overwrite it.
 - First launch extracts the database on an IO thread into app-private storage and opens it read-only. The app uses the existing `places`, `food_density_clusters_v3`, and `food_density_cluster_members_v3` tables directly.
 - The verified Library snapshot from 2026-11-26 contains 54,766 active place rows, including 7,778 restaurants, 488 compact restaurant hotspots (4,400 restaurant memberships), and 77,388 total rows across the database's 12 tables. The 77,388 figure is the sum of all table rows, not 77,388 unique businesses.
 - The data report describes Riyadh metropolitan bounding-box coverage, not an official city boundary. Cluster layers are algorithmically inferred density areas, not proof of live order demand.
