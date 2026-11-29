@@ -2,30 +2,45 @@
 
 An independent Android-first driver companion. This repository is separate from Hamed Smart Delivery.
 
-## Project status
-The Android app foundation is under development. The current UI is a local prototype; foreground-only GPS updates are implemented with runtime permission and explicit user action. Background tracking, live orders, routing, backend connectivity, and AI recommendations are not yet implemented. The app must never present placeholder values as live operational data.
+## Implemented foundation
+
+- Native Android app using Kotlin and Jetpack Compose.
+- Arabic RTL interface with four sections: dashboard, shift log, driver guidance, and settings.
+- The display stays awake while the app is in the foreground; the keep-screen-on flag is cleared when the app leaves the foreground.
+- Location is opt-in. The driver starts it explicitly, grants runtime permission, and can stop it manually. Updates remain active while switching app tabs and stop when the app is backgrounded.
+- Local shift timer, completed-delivery counter, and manually entered earnings are persisted on the device.
+- Driver safety and delivery workflow guidance is available offline.
+- Independent launcher icon and application ID: `com.hamed.aidelivery`.
+
+## Not implemented yet
+
+- Live delivery-provider integrations or real order ingestion.
+- Embedded turn-by-turn navigation, route matching, or rerouting.
+- Background location tracking / persistent location foreground service.
+- Cloud account, synchronization, or backend API.
+- Connected generative AI. The current driver guidance is static offline content and is labelled as such.
+- Production release signing and device acceptance testing.
+
+The app must never present placeholder values as live operational data.
 
 ## Build
+
 Requirements: JDK 17, Android SDK Platform 35, Android Gradle Plugin 8.7.3, Gradle 8.9.
+
 ```bash
 cd android
-gradle assembleDebug
+gradle testDebugUnitTest assembleDebug
 ```
+
 APK output: `android/app/build/outputs/apk/debug/app-debug.apk`.
 
-GitHub Actions runs `testDebugUnitTest` and `assembleDebug` on every push to `main`, then publishes the debug APK as the `hamed-ai-delivery-debug` workflow artifact.
-
-## Architecture
-- Native Android client: Kotlin + Jetpack Compose.
-- Platform capabilities behind dedicated interfaces.
-- Routing/geospatial processing optimized only after profiling.
-- Backend and AI services independently deployable; no secrets embedded in the APK.
-- Local persistence: Room/SQLite with explicit offline and sync states.
+GitHub Actions runs unit tests and assembles the debug APK on pushes to `main`, then publishes the APK as the `hamed-ai-delivery-debug` workflow artifact.
 
 ## Engineering rules
+
 1. No fake live GPS, order, route, or AI data.
-2. Foreground location updates stop when the dashboard leaves the screen; background tracking is not implemented yet.
-2. Request sensitive permissions only when the user starts the feature, with a clear rationale.
-3. Background location requires a compliant foreground service and persistent notification.
-4. Every feature needs tests and documented offline/error states.
-5. Keep this repository and signing credentials separate from other projects.
+2. Request sensitive permissions only after a clear user action.
+3. Keep location collection off by default and stop it when the app leaves the foreground.
+4. Any future background tracking must use a compliant location foreground service and persistent notification.
+5. Keep backend secrets out of the APK.
+6. Test offline, permission-denied, and device-specific failure states before release.
