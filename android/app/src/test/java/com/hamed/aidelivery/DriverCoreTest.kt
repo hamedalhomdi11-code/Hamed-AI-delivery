@@ -120,6 +120,12 @@ class DriverCoreTest {
         assertTrue(!OffRouteRules.shouldReroute(70.0,40.0,2,10_000L))
     }
 
+    @Test fun forwardRouteClassifierAllowsSmallHeadingDifferenceAndRejectsReverseDeparture() {
+        assertTrue(isForwardDeparture(5f,355f))
+        assertTrue(isForwardDeparture(90f,20f))
+        assertTrue(!isForwardDeparture(180f,0f))
+    }
+
     @Test fun routeBearingPointsAlongTheNextRoadSegment() {
         val east=listOf(24.0 to 46.0,24.0 to 46.01)
         val bearing=routeBearing(east,0)
