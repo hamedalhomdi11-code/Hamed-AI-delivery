@@ -9,6 +9,7 @@ import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Bundle
 import android.net.Uri
+import android.speech.tts.TextToSpeech
 import android.os.Looper
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -41,6 +42,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -57,6 +59,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import java.util.Locale
 import androidx.core.content.ContextCompat
 
 class MainActivity : ComponentActivity() {
@@ -408,6 +411,11 @@ private fun AssistantScreen() {
     val context = LocalContext.current
     var destination by remember { mutableStateOf("") }
     var navigationMessage by remember { mutableStateOf("") }
+    var speechInitStatus by remember { mutableStateOf(TextToSpeech.ERROR) }
+    val speechEngine = remember(context) { TextToSpeech(context) { status -> speechInitStatus = status } }
+    DisposableEffect(speechEngine) {
+        onDispose { speechEngine.stop(); speechEngine.shutdown() }
+    }
     var selectedTip by remember { mutableStateOf(0) }
     val tips = listOf(
         "قبل الانطلاق" to "تأكد من تثبيت الهاتف، وشحنه، ووضوح الرؤية. اضبط وجهتك قبل التحرك ولا تكتب أثناء القيادة.",
@@ -470,7 +478,26 @@ private fun AssistantScreen() {
             Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(tips[selectedTip].first, color = Mint, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                 Text(tips[selectedTip].second, color = Color.White, fontSize = 14.sp, lineHeight = 23.sp)
+                Button(
+                    onClick = {
+                        if (speechInitStatus == TextToSpeech.SUCCESS) {
+                            val languageStatus = speechEngine.setLanguage(Locale("ar", "SA"))
+                            if (languageStatus != TextToSpeech.LANG_MISSING_DATA && languageStatus != TextToSpeech.LANG_NOT_SUPPORTED) {
+                                speechEngine.speak(tips[selectedTip].second, TextToSpeech.QUEUE_FLUSH, null, "hamed-driver-tip")
+                            } else {
+                                navigationMessage = "حمّل بيانات النطق العربية من إعدادات تحويل النص إلى كلام في جهازك"
+                            }
+                        } else {
+                            navigationMessage = "محرك النطق لم يجهز بعد أو غير متاح"
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = Ink)
+                ) { Text("استمع إلى الإرشاد") }
             }
+        }
+        if (navigationMessage.isNotBlank()) {
+            Text(navigationMessage, color = Muted, fontSize = 11.sp)
         }
         Text("هذه إرشادات محلية ثابتة وليست محادثة مع نموذج ذكاء اصطناعي متصل.", color = Muted, fontSize = 11.sp)
     }
