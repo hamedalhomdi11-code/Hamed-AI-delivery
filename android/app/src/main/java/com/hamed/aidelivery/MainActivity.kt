@@ -209,6 +209,7 @@ private fun HamedDriverApp() {
     val excluded=excludedUntil.filterValues { it>System.currentTimeMillis() }.keys
     var lastAutoSwitch by remember { mutableLongStateOf(0L) }
     var targetArrivalAt by remember { mutableLongStateOf(0L) }
+    var dwellSecondsLeft by remember { mutableIntStateOf(300) }
     var lastRouteAttempt by remember { mutableLongStateOf(0L) }
     var lastRerouteAt by remember { mutableLongStateOf(0L) }
     var offRouteCount by remember { mutableIntStateOf(0) }
@@ -257,7 +258,7 @@ private fun HamedDriverApp() {
             val best=clusters.firstOrNull()
             val old=target
             if(best!=null && (old==null || old.id !in clusters.map { it.id })) {
-                if(old?.id!=best.id) { target=best; route=null; targetArrivalAt=0L; lastAutoSwitch=now; status="تم اختيار أفضل تجمع قريب؛ جارٍ توجيهك" }
+                if(old?.id!=best.id) { target=best; route=null; targetArrivalAt=0L; dwellSecondsLeft=300; lastAutoSwitch=now; status="تم اختيار أفضل تجمع قريب؛ جارٍ توجيهك" }
             }
         }
     }
@@ -266,7 +267,7 @@ private fun HamedDriverApp() {
         val now=System.currentTimeMillis()
         if(busy || (!force && now-lastRouteAttempt<5000L)) return
         lastRouteAttempt=now
-        target=destination;targetArrivalAt=0L; busy=true; error=null; route=null; spokenInstructionIndex=-1
+        target=destination;targetArrivalAt=0L;dwellSecondsLeft=300; busy=true; error=null; route=null; spokenInstructionIndex=-1
         scope.launch {
             try { route=RiyadhRouter.route(loc.latitude,loc.longitude,destination.latitude,destination.longitude,english=!arabic);routeIndex=0;status=if(arabic) "تم حساب المسار داخل التطبيق" else "Route calculated in-app" }
             catch(e:Exception){error=e.message ?: "تعذر حساب المسار"}
@@ -361,19 +362,20 @@ private fun HamedDriverApp() {
                 val distance=ClusterEngine.distance(loc.latitude,loc.longitude,selected.latitude,selected.longitude)
                 if(distance<CourierRules.arrivalRadiusMeters(selected.radiusMeters)) {
                     if(targetArrivalAt==0L) {
-                        targetArrivalAt=now
+                        targetArrivalAt=now;dwellSecondsLeft=300
                         status=if(arabic) "وصلت إلى التجمع؛ بدأ عداد الخمس دقائق" else "Hotspot reached; five-minute timer started"
                     }
+                    dwellSecondsLeft=((CourierRules.WAIT_WITHOUT_ORDER_MS-(now-targetArrivalAt)).coerceAtLeast(0L)/1000L).toInt()
                     if(CourierRules.waitExpired(targetArrivalAt,now,orderActive)) {
                         excludedUntil=excludedUntil+(selected.id to CourierRules.exclusionUntil(now,false))
                         prefs.edit().putString("excluded_until",JSONObject(excludedUntil.mapValues { it.value.toString() }).toString()).apply()
-                        target=null;route=null;targetArrivalAt=0L
+                        target=null;route=null;targetArrivalAt=0L;dwellSecondsLeft=300
                         status=if(arabic) "انتهت خمس دقائق دون طلب؛ استُبعد التجمع 15 دقيقة ويجري اختيار التالي" else "Five minutes without an order; hotspot excluded for 15 minutes"
                         recalculate(setOf(selected.id))
                         break
                     }
                 } else if(distance>CourierRules.resetRadiusMeters(selected.radiusMeters)) {
-                    targetArrivalAt=0L
+                    targetArrivalAt=0L;dwellSecondsLeft=300
                 }
             }
             kotlinx.coroutines.delay(1000)
@@ -446,7 +448,7 @@ private fun HamedDriverApp() {
                     }
                     Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                         if(offlineStatus.isNotBlank()) Surface(color=Deep.copy(alpha=.94f),shape=RoundedCornerShape(12.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Cyan.copy(alpha=.35f))) { Text(offlineStatus,color=if(offlineBusy)Cyan else Lime,fontSize=10.sp,modifier=Modifier.padding(horizontal=12.dp,vertical=8.dp)) }
-                        if(route!=null && target!=null) RouteCard(route!!,routeIndex,target!!,arabic,onStop={route=null;target=null;spokenInstructionIndex=-1})
+                        if(route!=null && target!=null) RouteCard(route!!,routeIndex,target!!,arabic,targetArrivalAt>0L,dwellSecondsLeft,onStop={route=null;target=null;spokenInstructionIndex=-1})
                         else if(orderActive) Surface(color=Deep.copy(alpha=.96f),shape=RoundedCornerShape(18.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Lime.copy(alpha=.55f))) {
                             Column(Modifier.fillMaxWidth().padding(14.dp),verticalArrangement=Arrangement.spacedBy(5.dp)) {
                                 Text(if(arabic) "الطلب مسجل · البحث متوقف" else "Order active · hotspot search paused",color=Lime,fontSize=13.sp,fontWeight=FontWeight.Bold)
@@ -578,7 +580,7 @@ private fun comicEnglish(instruction:String):String {
     }
 }
 
-@Composable private fun RouteCard(route:RoutePlan,index:Int,target:RestaurantCluster,arabic:Boolean,onStop:()->Unit) {
+@Composable private fun RouteCard(route:RoutePlan,index:Int,target:RestaurantCluster,arabic:Boolean,waiting:Boolean,waitSeconds:Int,onStop:()->Unit) {
     val left=(route.coordinates.size-index).coerceAtLeast(1)
     Surface(color=Color(0xEE06132E),shape=RoundedCornerShape(18.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Cyan.copy(alpha=.65f))) {
         Column(Modifier.fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(7.dp)) {
@@ -594,6 +596,7 @@ private fun comicEnglish(instruction:String):String {
             val progress=animateFloatAsState((index.toFloat()/route.coordinates.size).coerceIn(0f,1f),label="route-progress")
             LinearProgressIndicator(progress=progress.value,modifier=Modifier.fillMaxWidth().height(5.dp),color=Cyan,trackColor=White.copy(alpha=.14f))
             route.instructions.firstOrNull { it.atRouteIndex>=index }?.let { Text((if(arabic) "التالي: " else "Next: ")+it.text,color=White,fontSize=11.sp,fontWeight=FontWeight.SemiBold) }
+            if(waiting) Text((if(arabic) "انتظار التجمع: " else "Hotspot wait: ")+String.format(Locale.US,"%02d:%02d",waitSeconds/60,waitSeconds%60),color=Lime,fontSize=12.sp,fontWeight=FontWeight.Bold)
             Text(if(arabic) "المنجز بالتركوازي · المتبقي بالأزرق · إعادة توجيه عند الخروج عن المسار" else "Completed in cyan · remaining in blue · automatic rerouting",color=Soft,fontSize=9.sp)
         }
     }
