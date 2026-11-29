@@ -572,24 +572,33 @@ private fun HamedDriverApp() {
     Column(Modifier.fillMaxWidth().background(Night).padding(horizontal=9.dp,vertical=7.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
             Button(onClick=if(workActive) onStopWork else onStartWork,modifier=Modifier.weight(1.1f),colors=ButtonDefaults.buttonColors(containerColor=if(workActive) Color(0xFFFF647C) else Lime,contentColor=Night),shape=RoundedCornerShape(12.dp),contentPadding=PaddingValues(horizontal=3.dp,vertical=9.dp)) {
-                Text(if(workActive)"إيقاف العمل" else "بدء العمل",fontSize=11.sp,fontWeight=FontWeight.Bold,maxLines=1)
+                Text(if(arabic) { if(workActive) "إيقاف العمل" else "بدء العمل" } else { if(workActive) "Stop work" else "Start work" },fontSize=11.sp,fontWeight=FontWeight.Bold,maxLines=1)
             }
             Button(onClick=onOrder,enabled=workActive && !orderActive,modifier=Modifier.weight(1f),colors=ButtonDefaults.buttonColors(containerColor=Blue,contentColor=White,disabledContainerColor=Deep),shape=RoundedCornerShape(12.dp),contentPadding=PaddingValues(horizontal=3.dp,vertical=9.dp)) {
-                Text(if(orderActive)"تم تسجيل الطلب" else "وصلني طلب",fontSize=10.sp,maxLines=1)
+                Text(if(arabic) { if(orderActive) "تم تسجيل الطلب" else "وصلني طلب" } else { if(orderActive) "Order received" else "Got an order" },fontSize=10.sp,maxLines=1)
             }
             Button(onClick=onDelivered,enabled=orderActive,modifier=Modifier.weight(1f),colors=ButtonDefaults.buttonColors(containerColor=Lime,contentColor=Night,disabledContainerColor=Deep),shape=RoundedCornerShape(12.dp),contentPadding=PaddingValues(horizontal=3.dp,vertical=9.dp)) {
-                Text("تم التوصيل",fontSize=10.sp,maxLines=1)
+                Text(if(arabic) "تم التوصيل" else "Delivered",fontSize=10.sp,maxLines=1)
             }
         }
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp),verticalAlignment=Alignment.CenterVertically) {
-            OutlinedButton(onClick=onManualSwitch,enabled=workActive && !orderActive && !busy,modifier=Modifier.weight(1.1f),shape=RoundedCornerShape(11.dp),contentPadding=PaddingValues(horizontal=3.dp,vertical=6.dp)) { Text("تبديل التجمع",fontSize=10.sp,maxLines=1) }
+            OutlinedButton(onClick=onManualSwitch,enabled=workActive && !orderActive && !busy,modifier=Modifier.weight(1.1f),shape=RoundedCornerShape(11.dp),contentPadding=PaddingValues(horizontal=3.dp,vertical=6.dp)) { Text(if(arabic) "تبديل التجمع" else "Switch hotspot",fontSize=10.sp,maxLines=1) }
             Surface(color=Deep,shape=RoundedCornerShape(11.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Blue.copy(alpha=.45f))) {
                 Row(Modifier.padding(horizontal=5.dp,vertical=3.dp),verticalAlignment=Alignment.CenterVertically) {
-                    Text("تلقائي",fontSize=9.sp,color=White)
+                    Text(if(arabic) "تلقائي" else "Auto",fontSize=9.sp,color=White)
                     Switch(checked=auto,onCheckedChange=onAuto,modifier=Modifier.height(28.dp).width(42.dp))
                 }
             }
-            OutlinedButton(onClick=onDatabaseInfo,modifier=Modifier.weight(1f),shape=RoundedCornerShape(11.dp),contentPadding=PaddingValues(horizontal=3.dp,vertical=6.dp)) { Text("قاعدة الرياض",fontSize=10.sp,maxLines=1) }
+            OutlinedButton(onClick=onDatabaseInfo,modifier=Modifier.weight(1f),shape=RoundedCornerShape(11.dp),contentPadding=PaddingValues(horizontal=3.dp,vertical=6.dp)) { Text(if(arabic) "قاعدة الرياض" else "Riyadh DB",fontSize=10.sp,maxLines=1) }
+        }
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
+            Row(verticalAlignment=Alignment.CenterVertically) {
+                Text(if(arabic) "التوجيه الصوتي" else "Voice guidance",color=Soft,fontSize=10.sp)
+                Switch(checked=voiceEnabled,onCheckedChange=onVoice,modifier=Modifier.height(30.dp))
+            }
+            OutlinedButton(onClick={onLanguage(!arabic)},shape=RoundedCornerShape(10.dp),contentPadding=PaddingValues(horizontal=14.dp,vertical=4.dp)) {
+                Text(if(arabic) "English" else "العربية",color=Cyan,fontSize=11.sp)
+            }
         }
     }
 }
