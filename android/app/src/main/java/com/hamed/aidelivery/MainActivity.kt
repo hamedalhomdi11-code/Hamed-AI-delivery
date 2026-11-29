@@ -422,7 +422,7 @@ private fun HamedDriverApp() {
                     Column(Modifier.align(Alignment.TopEnd).padding(12.dp),verticalArrangement=Arrangement.spacedBy(9.dp),horizontalAlignment=Alignment.End) {
                         GlowButton("◎",if(arabic) "موقعي" else "My location") {
                             val loc=DriverLocation.current
-                            if(loc!=null) map?.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.newLatLngZoom(LatLng(loc.latitude,loc.longitude),15.5))
+                            if(loc!=null) { val bearing=route?.let { routeBearing(it.coordinates,routeIndex,loc.bearing) } ?: loc.bearing; map?.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(LatLng(loc.latitude,loc.longitude)).zoom(17.4).tilt(52.0).bearing(bearing.toDouble()).build()),850) }
                             else if(ContextCompat.checkSelfPermission(context,Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED || ContextCompat.checkSelfPermission(context,Manifest.permission.ACCESS_COARSE_LOCATION)==PackageManager.PERMISSION_GRANTED) DriverLocation.start(context)
                             else permission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION))
                         }
@@ -459,7 +459,7 @@ private fun HamedDriverApp() {
                     },
                     onAuto={autoMode=it;prefs.edit().putBoolean("auto_mode",it).apply();if(it){recalculate()}},
                     onDatabaseInfo={ status="قاعدة الرياض مثبتة: ${dbStats.totalRecords} سجل · ${dbStats.activePlaces} موقع · ${dbStats.restaurants} مطعم · ${dbStats.compactHotspots} تجمع" },
-                    arabic=arabic,voiceEnabled=voiceEnabled,onLanguage={arabic=it;prefs.edit().putBoolean("arabic",it).apply()},onVoice={voiceEnabled=it;prefs.edit().putBoolean("voice_enabled",it).apply()}
+                    arabic=arabic,voiceEnabled=voiceEnabled,onLanguage={arabic=it;prefs.edit().putBoolean("arabic",it).apply();speechEngine?.language=if(it) Locale("ar","SA") else Locale.US;target?.let { dest -> lastRouteAttempt=0L;route=null;requestRoute(dest) }},onVoice={voiceEnabled=it;prefs.edit().putBoolean("voice_enabled",it).apply();if(!it) speechEngine?.stop()}
                 )
                 Text("OpenFreeMap · © OpenStreetMap contributors · Overture Maps Foundation · ODbL",color=Soft.copy(alpha=.7f),fontSize=9.sp,modifier=Modifier.fillMaxWidth().padding(bottom=4.dp),textAlign=androidx.compose.ui.text.style.TextAlign.Center)
             }
