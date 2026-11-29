@@ -156,6 +156,20 @@ object RiyadhFoodSource {
     }
 }
 
+object OffRouteRules {
+    const val CONSECUTIVE_DEVIATION_METERS=28.0
+    const val IMMEDIATE_DEVIATION_METERS=65.0
+    const val MIN_ACCURACY_FOR_IMMEDIATE_METERS=25.0
+    const val COOLDOWN_MS=5_000L
+
+    fun shouldReroute(deviationMeters:Double,accuracyMeters:Double,consecutiveFixes:Int,elapsedSinceLastRerouteMs:Long):Boolean {
+        if(elapsedSinceLastRerouteMs<COOLDOWN_MS || accuracyMeters>35.0) return false
+        val sustained=deviationMeters>CONSECUTIVE_DEVIATION_METERS && consecutiveFixes>=2
+        val immediate=deviationMeters>IMMEDIATE_DEVIATION_METERS && accuracyMeters<=MIN_ACCURACY_FOR_IMMEDIATE_METERS
+        return sustained || immediate
+    }
+}
+
 object CourierRules {
     const val WAIT_WITHOUT_ORDER_MS=5*60*1000L
     const val AUTOMATIC_EXCLUSION_MS=15*60*1000L
