@@ -14,63 +14,99 @@ import kotlin.math.*
 
 data class FoodPlace(val id:String,val name:String,val latitude:Double,val longitude:Double,val kind:String,val cuisine:String="",val openingHours:String="",val deliveryCapable:Boolean=false,val takeawayCapable:Boolean=false)
 data class RiyadhNeighborhood(val id:String,val name:String,val latitude:Double,val longitude:Double,val kind:String)
-data class RestaurantCluster(val id:String,val latitude:Double,val longitude:Double,val places:List<FoodPlace>,val score:Double,val neighborhood:String="") {
+data class RestaurantCluster(val id:String,val latitude:Double,val longitude:Double,val places:List<FoodPlace>,val score:Double,val neighborhood:String="",val radiusMeters:Double=0.0) {
     val count:Int get()=places.size
     val label:String get()=neighborhood.ifBlank { places.firstOrNull()?.name?.let { "$it + ${count-1}" } ?: "تجمع مطاعم" }
 }
 data class RouteInstruction(val text:String,val latitude:Double,val longitude:Double,val atRouteIndex:Int)
 data class RoutePlan(val coordinates: List<Pair<Double, Double>>,val distanceMeters: Double,val durationSeconds: Double,val instructions:List<RouteInstruction> = emptyList())
 
+data class RiyadhDatabaseStats(val totalRecords:Int,val activePlaces:Int,val restaurants:Int,val restaurantClusters:Int,val compactHotspots:Int,val districts:Int)
+
 object DriverDatabase {
-    private const val DB_NAME = "hamed_riyadh_places.db"
-    @Volatile private var helper: PlacesDb? = null
-    fun init(context: Context) { if (helper == null) synchronized(this) { if (helper == null) helper = PlacesDb(context.applicationContext) } }
-    fun all():List<FoodPlace> = helper?.all() ?: emptyList()
-    fun allNeighborhoods():List<RiyadhNeighborhood> = helper?.allNeighborhoods() ?: emptyList()
-    fun replace(items:List<FoodPlace>,areas:List<RiyadhNeighborhood>) { helper?.replace(items,areas) }
-    private class PlacesDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, 3) {
-        override fun onCreate(db: SQLiteDatabase) {
-            db.execSQL("CREATE TABLE places(id TEXT PRIMARY KEY, name TEXT NOT NULL, lat REAL NOT NULL, lon REAL NOT NULL, kind TEXT NOT NULL, cuisine TEXT NOT NULL DEFAULT '', opening_hours TEXT NOT NULL DEFAULT '', delivery INTEGER NOT NULL DEFAULT 0, takeaway INTEGER NOT NULL DEFAULT 0, updated INTEGER NOT NULL)")
-            db.execSQL("CREATE INDEX places_geo ON places(lat, lon)")
-            db.execSQL("CREATE TABLE neighborhoods(id TEXT PRIMARY KEY,name TEXT NOT NULL,lat REAL NOT NULL,lon REAL NOT NULL,kind TEXT NOT NULL)")
-        }
-        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-            if(oldVersion<2) {
-                db.execSQL("ALTER TABLE places ADD COLUMN cuisine TEXT NOT NULL DEFAULT ''")
-                db.execSQL("ALTER TABLE places ADD COLUMN opening_hours TEXT NOT NULL DEFAULT ''")
-                db.execSQL("ALTER TABLE places ADD COLUMN delivery INTEGER NOT NULL DEFAULT 0")
-                db.execSQL("ALTER TABLE places ADD COLUMN takeaway INTEGER NOT NULL DEFAULT 0")
-            }
-            if(oldVersion<3) db.execSQL("CREATE TABLE IF NOT EXISTS neighborhoods(id TEXT PRIMARY KEY,name TEXT NOT NULL,lat REAL NOT NULL,lon REAL NOT NULL,kind TEXT NOT NULL)")
-        }
-        fun all(): List<FoodPlace> {
-            val result = mutableListOf<FoodPlace>()
-            readableDatabase.rawQuery("SELECT id,name,lat,lon,kind,cuisine,opening_hours,delivery,takeaway FROM places", null).use { c ->
-                while (c.moveToNext()) result += FoodPlace(c.getString(0),c.getString(1),c.getDouble(2),c.getDouble(3),c.getString(4),c.getString(5),c.getString(6),c.getInt(7)==1,c.getInt(8)==1)
-            }
-            return result
-        }
-        fun allNeighborhoods():List<RiyadhNeighborhood> {
-            val result=mutableListOf<RiyadhNeighborhood>()
-            readableDatabase.rawQuery("SELECT id,name,lat,lon,kind FROM neighborhoods",null).use { c ->
-                while(c.moveToNext()) result+=RiyadhNeighborhood(c.getString(0),c.getString(1),c.getDouble(2),c.getDouble(3),c.getString(4))
-            }
-            return result
-        }
-        fun replace(items:List<FoodPlace>,areas:List<RiyadhNeighborhood>) {
-            val db = writableDatabase
-            db.beginTransaction()
-            try {
-                db.delete("places", null, null)
-                db.delete("neighborhoods",null,null)
-                areas.distinctBy { it.id }.forEach { a ->
-                    db.execSQL("INSERT OR REPLACE INTO neighborhoods VALUES(?,?,?,?,?)",arrayOf(a.id,a.name,a.latitude,a.longitude,a.kind))
+    private const val DB_ASSET="hamed_smart_delivery_riyadh.sqlite.gz"
+    private const val DB_FILE="hamed_riyadh_authoritative.sqlite"
+    @Volatile private var master:SQLiteDatabase?=null
+    @Volatile private var stats=RiyadhDatabaseStats(0,0,0,0,0,0)
+
+    @Synchronized fun init(context:Context) {
+        if(master!=null) return
+        val assetSha=runCatching { context.assets.open("$DB_ASSET.sha256").bufferedReader().use { it.readText().trim().substringBefore(" ") } }.getOrDefault("")
+        val prefs=context.getSharedPreferences("riyadh_master_database",Context.MODE_PRIVATE)
+        val file=context.getDatabasePath(DB_FILE)
+        val installedSha=prefs.getString("sha256","")
+        if(!file.exists() || assetSha.isBlank() || assetSha!=installedSha) {
+            file.parentFile?.mkdirs()
+            val temp=java.io.File(file.parentFile,"$DB_FILE.tmp")
+            context.assets.open(DB_ASSET).use { input ->
+                java.util.zip.GZIPInputStream(input).use { gzip ->
+                    java.io.FileOutputStream(temp).use { output -> gzip.copyTo(output,1024*1024);output.fd.sync() }
                 }
-                val now = System.currentTimeMillis()
-                items.forEach { p -> db.execSQL("INSERT OR REPLACE INTO places VALUES(?,?,?,?,?,?,?,?,?,?)", arrayOf(p.id,p.name,p.latitude,p.longitude,p.kind,p.cuisine,p.openingHours,if(p.deliveryCapable)1 else 0,if(p.takeawayCapable)1 else 0,now)) }
-                db.setTransactionSuccessful()
-            } finally { db.endTransaction() }
+            }
+            if(file.exists()) file.delete()
+            if(!temp.renameTo(file)) error("تعذر تثبيت قاعدة الرياض المحلية")
+            prefs.edit().putString("sha256",assetSha).apply()
         }
+        master=SQLiteDatabase.openDatabase(file.absolutePath,null,SQLiteDatabase.OPEN_READONLY)
+        stats=readStats(master!!)
+    }
+
+    fun stats():RiyadhDatabaseStats=stats
+    fun all():List<FoodPlace> {
+        val db=master ?: return emptyList()
+        val result=ArrayList<FoodPlace>(stats.restaurants)
+        db.rawQuery("SELECT id,COALESCE(name_ar,name),latitude,longitude,category FROM places WHERE is_active=1 AND category='restaurant'",null).use { c ->
+            while(c.moveToNext()) result+=FoodPlace(c.getString(0),c.getString(1),c.getDouble(2),c.getDouble(3),c.getString(4))
+        }
+        return result
+    }
+    fun allNeighborhoods():List<RiyadhNeighborhood> {
+        val db=master ?: return emptyList()
+        val result=mutableListOf<RiyadhNeighborhood>()
+        db.rawQuery("SELECT district,AVG(latitude),AVG(longitude),COUNT(*) FROM places WHERE is_active=1 AND district IS NOT NULL AND district<>'' GROUP BY district ORDER BY COUNT(*) DESC",null).use { c ->
+            while(c.moveToNext()) result+=RiyadhNeighborhood("district/"+c.getString(0),c.getString(0),c.getDouble(1),c.getDouble(2),"district")
+        }
+        return result
+    }
+    fun restaurantClusters(originLat:Double,originLon:Double,excluded:Set<String>):List<RestaurantCluster> {
+        val db=master ?: return emptyList()
+        val grouped=LinkedHashMap<String,MutableList<FoodPlace>>()
+        val metadata=HashMap<String,Triple<Double,String,Double>>()
+        val sql="""SELECT c.cluster_id,c.center_latitude,c.center_longitude,c.radius_m,c.district,
+                    p.id,COALESCE(p.name_ar,p.name),p.latitude,p.longitude,p.category
+                   FROM food_density_clusters_v3 c
+                   JOIN food_density_cluster_members_v3 m ON m.cluster_id=c.cluster_id
+                   JOIN places p ON p.id=m.place_id
+                   WHERE c.category='restaurant' AND p.is_active=1
+                   ORDER BY c.cluster_id"""
+        db.rawQuery(sql,null).use { c ->
+            while(c.moveToNext()) {
+                val id=c.getString(0)
+                if(id in excluded) continue
+                if(!metadata.containsKey(id)) metadata[id]=Triple(c.getDouble(3),c.getString(4).orEmpty(),c.getDouble(1)*1000+c.getDouble(2))
+                grouped.getOrPut(id){mutableListOf()}.add(FoodPlace(c.getString(5),c.getString(6),c.getDouble(7),c.getDouble(8),c.getString(9)))
+            }
+        }
+        return grouped.mapNotNull { (id,members) ->
+            val row=metadata[id] ?: return@mapNotNull null
+            val lat=members.map { it.latitude }.average()
+            val lon=members.map { it.longitude }.average()
+            val radius=row.first
+            val distance=ClusterEngine.distance(originLat,originLon,lat,lon)
+            val compactness=1.0/(1.0+(radius/180.0).coerceAtLeast(0.0))
+            val density=members.size.toDouble()
+            val score=(density*100.0*compactness)/(1.0+distance/1800.0)
+            RestaurantCluster(id,lat,lon,members,score,row.second,radius)
+        }.sortedByDescending { it.score }
+    }
+    private fun readStats(db:SQLiteDatabase):RiyadhDatabaseStats {
+        fun count(sql:String)=db.rawQuery(sql,null).use { if(it.moveToFirst()) it.getInt(0) else 0 }
+        val tables=listOf("data_sources","places","place_observations","brands","brand_aliases","brand_place_links","restaurant_clusters","restaurant_cluster_members","food_density_clusters_v2","food_density_cluster_members_v2","food_density_clusters_v3","food_density_cluster_members_v3")
+        val total=tables.sumOf { table -> count("SELECT COUNT(*) FROM $table") }
+        return RiyadhDatabaseStats(total,count("SELECT COUNT(*) FROM places WHERE is_active=1"),count("SELECT COUNT(*) FROM places WHERE is_active=1 AND category='restaurant'"),count("SELECT COUNT(*) FROM restaurant_clusters"),count("SELECT COUNT(*) FROM food_density_clusters_v3 WHERE category='restaurant'"),count("SELECT COUNT(DISTINCT district) FROM places WHERE is_active=1 AND district IS NOT NULL AND district<>''"))
+    }
+    fun replace(items:List<FoodPlace>,areas:List<RiyadhNeighborhood>) {
+        // The authoritative Riyadh database is immutable in the app. OSM refreshes must never overwrite it.
     }
 }
 
