@@ -156,4 +156,30 @@ class DriverCoreTest {
         assertTrue(index in 0..3)
     }
 
+    @Test fun routeProgressMovesForwardAndNeverBacktracksOnGpsNoise() {
+        val route=listOf(24.0 to 46.0,24.001 to 46.0,24.002 to 46.0,24.003 to 46.0)
+        val first=matchForwardRouteProgress(route,24.0015,46.00002)
+        val noisyBehind=matchForwardRouteProgress(route,24.0011,46.00002,first)
+        assertTrue(noisyBehind.distanceAlongMeters>=first.distanceAlongMeters)
+        assertEquals(first.distanceAlongMeters,noisyBehind.distanceAlongMeters,0.01)
+    }
+
+    @Test fun routeColourAndArrowCanShareOneExactPolylinePosition() {
+        val route=listOf(24.0 to 46.0,24.001 to 46.0,24.002 to 46.001)
+        val total=routeLengthMeters(route)
+        val halfway=routeProgressAtDistance(route,total*0.5)
+        assertTrue(halfway.segmentIndex in 0..1)
+        assertTrue(halfway.fraction in 0.0..1.0)
+        assertEquals(total*0.5,halfway.distanceAlongMeters,0.01)
+        assertTrue(remainingRouteMeters(RoutePlan(route,total,60.0),halfway.distanceAlongMeters)<total)
+    }
+
+    @Test fun routeBearingDoesNotSwitchBeforeArrowReachesTheTurn() {
+        val route=listOf(24.0 to 46.0,24.001 to 46.0,24.001 to 46.001)
+        val beforeTurn=routeBearingAtDistance(route,routeLengthMeters(route)*0.45)
+        val afterTurn=routeBearingAtDistance(route,routeLengthMeters(route)*0.80)
+        assertTrue(beforeTurn in 80f..100f)
+        assertTrue(afterTurn in 0f..100f)
+    }
+
 }
