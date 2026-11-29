@@ -365,21 +365,21 @@ private fun HamedDriverApp() {
                     }
                 }
                 BottomControls(
-                    tracking=DriverLocation.tracking,auto=autoMode,busy=busy,
-                    onLocation={
-                        if(DriverLocation.tracking) DriverLocation.stop(context)
-                        else if(ContextCompat.checkSelfPermission(context,Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED || ContextCompat.checkSelfPermission(context,Manifest.permission.ACCESS_COARSE_LOCATION)==PackageManager.PERMISSION_GRANTED) DriverLocation.start(context)
+                    tracking=DriverLocation.tracking,auto=autoMode,busy=busy,workActive=workActive,orderActive=orderActive,
+                    onStartWork={
+                        workActive=true;orderActive=false;autoMode=true;prefs.edit().putBoolean("auto_mode",true).apply();status="بدأ البحث عن أقرب تجمع مطاعم";
+                        if(ContextCompat.checkSelfPermission(context,Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED || ContextCompat.checkSelfPermission(context,Manifest.permission.ACCESS_COARSE_LOCATION)==PackageManager.PERMISSION_GRANTED) DriverLocation.start(context)
                         else permission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION))
                     },
+                    onOrder={orderActive=true;route=null;targetArrivalAt=0L;status="تم تسجيل وصول الطلب؛ البحث متوقف حتى إنهاء التوصيل"},
+                    onDelivered={orderActive=false;target=null;route=null;targetArrivalAt=0L;status="تم إنهاء التوصيل؛ يجري البحث عن تجمع جديد";recalculate()},
+                    onManualSwitch={
+                        val current=target
+                        if(current!=null){excludedUntil=excludedUntil+(current.id to (System.currentTimeMillis()+10*60*1000));prefs.edit().putString("excluded_until",JSONObject(excludedUntil.mapValues { e -> e.value.toString() }).toString()).apply()}
+                        target=null;route=null;targetArrivalAt=0L;manualUntil=0L;status="تم استبعاد التجمع السابق 10 دقائق؛ جارٍ اختيار بديل";recalculate()
+                    },
                     onAuto={autoMode=it;prefs.edit().putBoolean("auto_mode",it).apply();if(it){manualUntil=0L;recalculate()}},
-                    onRefresh={
-                        busy=true;error=null
-                        scope.launch {
-                            try { val fresh=RiyadhFoodSource.refresh();places=fresh;neighborhoods=DriverDatabase.allNeighborhoods();status="تم تحديث قاعدة الرياض: ${fresh.size} موقع و${neighborhoods.size} حي";recalculate() }
-                            catch(e:Exception){error=e.message ?: "تعذر تحديث بيانات المطاعم";status="تعذر التحديث؛ نحتفظ بالبيانات المحفوظة"}
-                            finally {busy=false}
-                        }
-                    }
+                    onDatabaseInfo={ status="قاعدة الرياض مثبتة: ${dbStats.totalRecords} سجل · ${dbStats.activePlaces} موقع · ${dbStats.restaurants} مطعم · ${dbStats.compactHotspots} تجمع" }
                 )
                 Text("الخرائط: OpenFreeMap · البيانات: © OpenStreetMap contributors · ODbL",color=Soft.copy(alpha=.7f),fontSize=9.sp,modifier=Modifier.fillMaxWidth().padding(bottom=4.dp),textAlign=androidx.compose.ui.text.style.TextAlign.Center)
             }
