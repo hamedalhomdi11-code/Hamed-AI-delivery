@@ -88,9 +88,24 @@ class MainActivity : ComponentActivity() {
         window.navigationBarColor=android.graphics.Color.rgb(6,16,43)
         MapLibre.getInstance(this)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        DriverDatabase.init(this)
         DriverLocation.restore(this)
-        setContent { HamedDriverApp() }
+        setContent {
+            var databaseReady by remember { mutableStateOf(false) }
+            var databaseError by remember { mutableStateOf<String?>(null) }
+            LaunchedEffect(Unit) {
+                try {
+                    withContext(Dispatchers.IO) { DriverDatabase.init(this@MainActivity) }
+                    databaseReady=true
+                } catch(e:Exception) { databaseError=e.message ?: "تعذر تثبيت قاعدة الرياض" }
+            }
+            if(databaseReady) HamedDriverApp()
+            else Box(Modifier.fillMaxSize().background(Night),contentAlignment=Alignment.Center) {
+                Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(14.dp)) {
+                    CircularProgressIndicator(color=Cyan)
+                    Text(databaseError ?: "جارٍ تجهيز قاعدة الرياض المحلية...",color=White,fontSize=14.sp)
+                }
+            }
+        }
     }
     override fun onPause() { window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); super.onPause() }
     override fun onResume() { super.onResume(); window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
