@@ -85,7 +85,7 @@ object DriverDatabase {
                 val id=c.getString(0)
                 if(id in excluded) continue
                 if(!metadata.containsKey(id)) metadata[id]=RiyadhClusterMeta(c.getDouble(1),c.getDouble(2),c.getDouble(3),c.getString(4).orEmpty(),c.getString(5).orEmpty())
-                grouped.getOrPut(id){mutableListOf()}.add(FoodPlace(c.getString(5),c.getString(6),c.getDouble(7),c.getDouble(8),c.getString(9)))
+                grouped.getOrPut(id){mutableListOf()}.add(FoodPlace(c.getString(6),c.getString(7),c.getDouble(8),c.getDouble(9),c.getString(10)))
             }
         }
         return grouped.mapNotNull { (id,members) ->
