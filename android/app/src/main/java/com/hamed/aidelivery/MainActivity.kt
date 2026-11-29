@@ -61,6 +61,7 @@ import org.maplibre.android.offline.OfflineManager
 import org.maplibre.android.offline.OfflineRegion
 import org.maplibre.android.offline.OfflineTilePyramidRegionDefinition
 import org.maplibre.android.style.layers.CircleLayer
+import org.maplibre.android.style.layers.FillLayer
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.SymbolLayer
 import org.maplibre.android.style.expressions.Expression
@@ -69,6 +70,8 @@ import org.maplibre.android.style.layers.PropertyFactory.circleRadius
 import org.maplibre.android.style.layers.PropertyFactory.circleOpacity
 import org.maplibre.android.style.layers.PropertyFactory.circleStrokeColor
 import org.maplibre.android.style.layers.PropertyFactory.circleStrokeWidth
+import org.maplibre.android.style.layers.PropertyFactory.fillColor
+import org.maplibre.android.style.layers.PropertyFactory.fillOpacity
 import org.maplibre.android.style.layers.PropertyFactory.lineCap
 import org.maplibre.android.style.layers.PropertyFactory.lineColor
 import org.maplibre.android.style.layers.PropertyFactory.lineJoin
@@ -215,6 +218,7 @@ private fun HamedDriverApp() {
     var autoMode by remember { mutableStateOf(prefs.getBoolean("auto_mode",true)) }
     var followMe by remember { mutableStateOf(true) }
     var showPlaces by remember { mutableStateOf(false) }
+    var reachedCluster by remember { mutableStateOf<RestaurantCluster?>(null) }
     var excludedUntil by remember {
         mutableStateOf(runCatching {
             val saved=JSONObject(prefs.getString("excluded_until","{}") ?: "{}")
@@ -438,7 +442,7 @@ private fun HamedDriverApp() {
                     if(loc!=null) {
                         val distance=ClusterEngine.distance(loc.latitude,loc.longitude,selected.latitude,selected.longitude)
                         if(distance<=CourierRules.arrivalRadiusMeters(selected.radiusMeters)) {
-                            targetArrivalAt=now;dwellSecondsLeft=300
+                            targetArrivalAt=now;dwellSecondsLeft=300;reachedCluster=selected
                             status=if(arabic) "وصلت إلى التجمع؛ بدأ عداد الخمس دقائق ولن يتوقف بالمغادرة" else "Hotspot reached; timer continues while moving"
                             announceClusterEvent("وصلت إلى ${selected.label}. يوجد ${selected.count} مطعماً في هذا التجمع. بدأ عداد الانتظار خمس دقائق.","You have reached ${selected.label}. This hotspot has ${selected.count} restaurants. The five-minute wait timer has started.","cluster-arrived-${selected.id}")
                         }
@@ -611,6 +615,28 @@ private fun HamedDriverApp() {
                 Text("OpenFreeMap · © OpenStreetMap contributors · Overture Maps Foundation · ODbL",color=Soft.copy(alpha=.7f),fontSize=9.sp,modifier=Modifier.fillMaxWidth().padding(bottom=4.dp),textAlign=androidx.compose.ui.text.style.TextAlign.Center)
             }
             if(error!=null) Surface(color=Color(0xFF7D243B),shape=RoundedCornerShape(14.dp),modifier=Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(12.dp)) { Text(error!!,color=White,fontSize=11.sp,modifier=Modifier.padding(12.dp)) }
+            AnimatedVisibility(visible=reachedCluster!=null,modifier=Modifier.fillMaxSize()) {
+                Dialog(onDismissRequest={reachedCluster=null}) {
+                    val arrived=reachedCluster
+                    if(arrived!=null) Surface(shape=RoundedCornerShape(24.dp),color=Deep,modifier=Modifier.fillMaxWidth().heightIn(max=650.dp)) {
+                        Column(Modifier.padding(18.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                            Text(if(arabic) "وصلت إلى تجمع المطاعم" else "Restaurant hotspot reached",color=Cyan,fontSize=18.sp,fontWeight=FontWeight.Bold)
+                            Text("${arrived.label} · ${arrived.count} ${if(arabic) "مطعم" else "restaurants"}",color=White,fontSize=13.sp)
+                            LazyColumn(verticalArrangement=Arrangement.spacedBy(7.dp),modifier=Modifier.weight(1f,false)) {
+                                items(arrived.places,key={it.id}) { place ->
+                                    Surface(color=Night,shape=RoundedCornerShape(10.dp)) {
+                                        Row(Modifier.fillMaxWidth().padding(10.dp),horizontalArrangement=Arrangement.SpaceBetween) {
+                                            Text(place.name,color=White,fontSize=12.sp,modifier=Modifier.weight(1f))
+                                            Text(place.kind,color=Soft,fontSize=10.sp)
+                                        }
+                                    }
+                                }
+                            }
+                            Button(onClick={reachedCluster=null},modifier=Modifier.fillMaxWidth()) { Text(if(arabic) "متابعة" else "Continue") }
+                        }
+                    }
+                }
+            }
             AnimatedVisibility(visible=showPlaces,modifier=Modifier.fillMaxSize()) {
                 Dialog(onDismissRequest={showPlaces=false}) {
                     Surface(shape=RoundedCornerShape(26.dp),color=Deep,modifier=Modifier.fillMaxWidth().heightIn(max=650.dp)) {
@@ -885,6 +911,8 @@ private fun addMapLayers(style:Style) {
     style.addImage("hamed-driver-arrow",createDriverArrowBitmap())
     style.addSource(GeoJsonSource("hamed-user",empty))
     style.addSource(GeoJsonSource("hamed-clusters",empty))
+    style.addSource(GeoJsonSource("hamed-cluster-areas",empty))
+    style.addLayer(FillLayer("hamed-cluster-area-fill","hamed-cluster-areas").withProperties(fillColor("#087BFF"),fillOpacity(0.10f)))
     style.addSource(GeoJsonSource("hamed-done",empty))
     style.addSource(GeoJsonSource("hamed-left",empty))
     style.addSource(GeoJsonSource("hamed-alternatives",empty))
@@ -907,14 +935,30 @@ private fun addMapLayers(style:Style) {
 
 private fun updateClusterSource(map:MapLibreMap,clusters:List<RestaurantCluster>,location:Location?,radiusMeters:Double=3000.0) {
     val features=JSONArray()
+    val areaFeatures=JSONArray()
     if(location!=null) clusters.asSequence()
         .filter { ClusterEngine.distance(location.latitude,location.longitude,it.latitude,it.longitude)<=radiusMeters }
         .forEach { c ->
-            val f=JSONObject().put("type","Feature").put("geometry",JSONObject().put("type","Point").put("coordinates",JSONArray().put(c.longitude).put(c.latitude)))
-                .put("properties",JSONObject().put("id",c.id).put("count",c.count))
-            features.put(f)
+            val properties=JSONObject().put("id",c.id).put("count",c.count).put("radius_m",c.radiusMeters)
+            val point=JSONObject().put("type","Feature")
+                .put("geometry",JSONObject().put("type","Point").put("coordinates",JSONArray().put(c.longitude).put(c.latitude)))
+                .put("properties",properties)
+            features.put(point)
+            val radius=c.radiusMeters.coerceIn(50.0,1200.0)
+            val latScale=radius/111320.0
+            val lonScale=radius/(111320.0*kotlin.math.cos(Math.toRadians(c.latitude)).coerceAtLeast(0.01))
+            val ring=JSONArray()
+            for(step in 0..48) {
+                val angle=2.0*Math.PI*step/48.0
+                ring.put(JSONArray().put(c.longitude+kotlin.math.cos(angle)*lonScale).put(c.latitude+kotlin.math.sin(angle)*latScale))
+            }
+            val polygon=JSONObject().put("type","Feature")
+                .put("geometry",JSONObject().put("type","Polygon").put("coordinates",JSONArray().put(ring)))
+                .put("properties",properties)
+            areaFeatures.put(polygon)
         }
     map.style?.getSourceAs<GeoJsonSource>("hamed-clusters")?.setGeoJson(JSONObject().put("type","FeatureCollection").put("features",features).toString())
+    map.style?.getSourceAs<GeoJsonSource>("hamed-cluster-areas")?.setGeoJson(JSONObject().put("type","FeatureCollection").put("features",areaFeatures).toString())
 }
 
 private fun updateUserSource(map:MapLibreMap,location:Location?,heading:Float=0f) {
