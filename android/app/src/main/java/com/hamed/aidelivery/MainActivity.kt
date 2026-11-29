@@ -491,6 +491,27 @@ private fun HamedDriverApp() {
     }
 }
 
+private fun comicArabic(instruction:String):String {
+    val prefix=when {
+        instruction.contains("يسار") -> "يا وحش، يسار بهدوء لا تفاجئ الرصيف. "
+        instruction.contains("يمين") -> "يمين يا بطل، خل المقود يتنفس. "
+        instruction.contains("دوار") -> "دوار قدامك، ادخله بالعقل مو بالحماس. "
+        instruction.contains("وصلت") -> "وصلنا يا أسطورة، انزل من السيارة قبل لا تطلب منا نوصلك. "
+        else -> "يا كابتن، ركّز معي ولا تخلينا نضيع. "
+    }
+    return prefix+instruction
+}
+private fun comicEnglish(instruction:String):String {
+    val prefix=when {
+        instruction.contains("left",true) -> "Easy tiger, take the left. The curb is not your enemy. "
+        instruction.contains("right",true) -> "Right turn, captain. Smooth moves, not action-movie moves. "
+        instruction.contains("roundabout",true) -> "Roundabout ahead. Keep it cool, not a merry-go-round. "
+        instruction.contains("arrived",true) -> "You made it, legend. Park first, celebrate second. "
+        else -> "Eyes on the road, champ. Your phone is not driving. "
+    }
+    return prefix+instruction
+}
+
 @Composable private fun DisposableMapLifecycle(view:MapView) {
     DisposableEffect(view) {
         view.onStart();view.onResume()
