@@ -204,4 +204,28 @@ class DriverCoreTest {
         assertEquals(a.longitude,b.longitude,0.0000001)
     }
 
+    @Test fun googleMapsPinCoordinatesBeatViewportCenter() {
+        val link="https://www.google.com/maps/place/Cafe/@24.7000,46.6000,15z/data=!3m1!4b1!4m6!3m5!1sPLACE!8m2!3d24.7136!4d46.6753"
+        val point=parseSharedDestinationCoordinates(link)!!
+        assertEquals(24.7136,point.first,0.000001)
+        assertEquals(46.6753,point.second,0.000001)
+    }
+
+    @Test fun destinationQueryCoordinatesBeatViewportCenter() {
+        val link="https://www.google.com/maps/@24.7000,46.6000,15z?api=1&destination=24.7136%2C46.6753"
+        val point=parseSharedDestinationCoordinates(link)!!
+        assertEquals(24.7136,point.first,0.000001)
+        assertEquals(46.6753,point.second,0.000001)
+    }
+
+    @Test fun mapViewportIsOnlyUsedWhenNoExplicitPinExists() {
+        val point=parseSharedDestinationCoordinates("https://maps.google.com/@24.7136,46.6753,15z")!!
+        assertEquals(24.7136,point.first,0.000001)
+        assertEquals(46.6753,point.second,0.000001)
+    }
+
+    @Test fun unrelatedHtmlCoordinatePairsAreNotMistakenForDestination() {
+        assertEquals(null,parseSharedDestinationCoordinates("<div>24.7136,46.6753</div>"))
+    }
+
 }
