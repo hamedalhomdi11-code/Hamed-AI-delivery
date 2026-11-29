@@ -293,6 +293,25 @@ object RiyadhRouter {
     }
 }
 
+fun nearestRoutePoint(route:List<Pair<Double,Double>>,lat:Double,lon:Double,previousIndex:Int=0):Pair<Double,Double> {
+    if(route.isEmpty()) return lat to lon
+    if(route.size==1) return route.first()
+    val start=(previousIndex-2).coerceIn(0,route.lastIndex-1)
+    val end=(previousIndex+100).coerceIn(start+1,route.lastIndex)
+    val mLat=111320.0;val mLon=111320.0*cos(Math.toRadians(lat)).coerceAtLeast(0.01)
+    var best=Double.MAX_VALUE;var snapped=route[start]
+    for(i in start until end) {
+        val a=route[i];val b=route[i+1]
+        val ax=(a.second-lon)*mLon;val ay=(a.first-lat)*mLat
+        val bx=(b.second-lon)*mLon;val by=(b.first-lat)*mLat
+        val dx=bx-ax;val dy=by-ay;val denom=dx*dx+dy*dy
+        val t=if(denom<0.001) 0.0 else (-(ax*dx+ay*dy)/denom).coerceIn(0.0,1.0)
+        val d=(ax+t*dx)*(ax+t*dx)+(ay+t*dy)*(ay+t*dy)
+        if(d<best) { best=d;snapped=(a.first+(b.first-a.first)*t) to (a.second+(b.second-a.second)*t) }
+    }
+    return snapped
+}
+
 fun nearestRouteDistance(route:List<Pair<Double,Double>>,lat:Double,lon:Double):Double {
     if(route.isEmpty()) return Double.MAX_VALUE
     if(route.size==1) return ClusterEngine.distance(lat,lon,route[0].first,route[0].second)
@@ -364,7 +383,7 @@ object SharedDestinationResolver {
                 val match=pattern.find(text) ?: continue
                 val lat=match.groupValues[1].toDoubleOrNull() ?: continue
                 val lon=match.groupValues[2].toDoubleOrNull() ?: continue
-                if(lat in 24.0..25.5 && lon in 45.8..47.8) return lat to lon
+                if(lat in -90.0..90.0 && lon in -180.0..180.0) return lat to lon
             }
             return null
         }
@@ -386,7 +405,7 @@ object SharedDestinationResolver {
         if(address.isNullOrBlank()) return@withContext null
         val geoUri=Uri.parse("https://nominatim.openstreetmap.org/search").buildUpon()
             .appendQueryParameter("q",address).appendQueryParameter("format","json").appendQueryParameter("limit","1")
-            .appendQueryParameter("viewbox","45.8,25.5,47.8,24.0").appendQueryParameter("bounded","1").build()
+            .build()
         runCatching {
             val request=Request.Builder().url(geoUri.toString()).header("User-Agent","Hamed-AI-Delivery/0.3 (courier navigation)").build()
             client.newCall(request).execute().use { response ->
