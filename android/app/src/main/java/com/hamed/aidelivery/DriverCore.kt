@@ -171,32 +171,31 @@ class GpsMotionFilter {
     private var lastRawLat=0.0
     private var lastRawLon=0.0
 
-    @Synchronized fun update(raw:android.location.Location):FilteredGpsFix? {
-        if(!raw.latitude.isFinite() || !raw.longitude.isFinite() || raw.latitude !in -90.0..90.0 || raw.longitude !in -180.0..180.0) return null
-        val accuracy=if(raw.hasAccuracy()) raw.accuracy else 50f
-        if(accuracy>100f) return if(initialized) snapshot(accuracy,raw.time) else null
+    @Synchronized fun update(rawLatitude:Double,rawLongitude:Double,accuracy:Float,timeMillis:Long,rawBearing:Float?=null,rawSpeed:Float?=null):FilteredGpsFix? {
+        if(!rawLatitude.isFinite() || !rawLongitude.isFinite() || rawLatitude !in -90.0..90.0 || rawLongitude !in -180.0..180.0) return null
+        if(accuracy>100f) return if(initialized) snapshot(accuracy,timeMillis) else null
         if(!initialized) {
-            initialized=true;latitude=raw.latitude;longitude=raw.longitude
-            bearing=if(raw.hasBearing()) raw.bearing else 0f
-            speed=if(raw.hasSpeed()) raw.speed else 0f
-            lastRawLat=raw.latitude;lastRawLon=raw.longitude;lastTime=raw.time
+            initialized=true;latitude=rawLatitude;longitude=rawLongitude
+            bearing=rawBearing ?: 0f
+            speed=rawSpeed ?: 0f
+            lastRawLat=rawLatitude;lastRawLon=rawLongitude;lastTime=timeMillis
             return snapshot(accuracy,raw.time)
         }
-        val dt=((raw.time-lastTime).coerceAtLeast(1L))/1000.0
-        val measured=ClusterEngine.distance(lastRawLat,lastRawLon,raw.latitude,raw.longitude)
+        val dt=((timeMillis-lastTime).coerceAtLeast(1L))/1000.0
+        val measured=ClusterEngine.distance(lastRawLat,lastRawLon,rawLatitude,rawLongitude)
         val plausible=(maxOf(35.0,(speed.coerceAtLeast(2f)*dt*2.8)+accuracy*1.8)).coerceAtMost(180.0)
         if(dt<4.0 && measured>plausible) return snapshot(accuracy,raw.time)
-        val derivedSpeed=(measured/dt.coerceAtLeast(0.2)).coerceIn(0.0,45.0).toFloat()
-        val measuredBearing=if(raw.hasBearing() && raw.hasSpeed() && raw.speed>1.0f) raw.bearing else bearingBetweenGps(lastRawLat,lastRawLon,raw.latitude,raw.longitude)
+        val derivedSpeed=(rawSpeed ?: (measured/dt.coerceAtLeast(0.2)).coerceIn(0.0,45.0).toFloat()).coerceIn(0f,45f)
+        val measuredBearing=if(rawBearing!=null && derivedSpeed>1.0f) rawBearing else bearingBetweenGps(lastRawLat,lastRawLon,rawLatitude,rawLongitude)
         val weight=(0.22 + (35f-accuracy.coerceIn(5f,35f))/90f).coerceIn(0.22f,0.55f)
         val predicted=if(dt<=1.2 && speed>0.8f) projectGps(latitude,longitude,bearing,speed*dt.coerceAtMost(1.2)) else latitude to longitude
-        latitude=predicted.first+(raw.latitude-predicted.first)*weight
-        longitude=predicted.second+(raw.longitude-predicted.second)*weight
+        latitude=predicted.first+(rawLatitude-predicted.first)*weight
+        longitude=predicted.second+(rawLongitude-predicted.second)*weight
         val headingDelta=((measuredBearing-bearing+540f)%360f)-180f
         bearing=(bearing+headingDelta*0.28f+360f)%360f
         speed=(speed*0.55f+derivedSpeed*0.45f).coerceIn(0f,45f)
-        lastRawLat=raw.latitude;lastRawLon=raw.longitude;lastTime=raw.time
-        return snapshot(accuracy,raw.time)
+        lastRawLat=rawLatitude;lastRawLon=rawLongitude;lastTime=timeMillis
+        return snapshot(accuracy,timeMillis)
     }
     private fun snapshot(accuracy:Float,time:Long)=FilteredGpsFix(latitude,longitude,bearing,speed,accuracy,time)
     private fun bearingBetweenGps(aLat:Double,aLon:Double,bLat:Double,bLon:Double):Float {
