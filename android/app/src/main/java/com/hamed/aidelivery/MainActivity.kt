@@ -933,6 +933,7 @@ private fun addMapLayers(style:Style) {
     ))
 }
 
+// Cluster footprint polygons are a visual aid only; routing continues to target the stored cluster centre.
 private fun updateClusterSource(map:MapLibreMap,clusters:List<RestaurantCluster>,location:Location?,radiusMeters:Double=3000.0) {
     val features=JSONArray()
     val areaFeatures=JSONArray()
