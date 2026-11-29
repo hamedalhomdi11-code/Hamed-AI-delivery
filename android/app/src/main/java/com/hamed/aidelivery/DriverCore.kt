@@ -130,5 +130,15 @@ fun nearestRouteIndex(route:List<Pair<Double,Double>>,lat:Double,lon:Double):Int
     route.forEachIndexed{i,p->val d=ClusterEngine.distance(lat,lon,p.first,p.second);if(d<bestDistance){bestDistance=d;best=i}}
     return best
 }
+fun remainingRouteMeters(route:RoutePlan,index:Int):Double {
+    if(route.coordinates.size<2) return 0.0
+    val start=index.coerceIn(0,route.coordinates.lastIndex)
+    var total=0.0
+    for(i in start until route.coordinates.lastIndex) {
+        val a=route.coordinates[i]; val b=route.coordinates[i+1]
+        total+=ClusterEngine.distance(a.first,a.second,b.first,b.second)
+    }
+    return total
+}
 fun formatDistance(meters:Double):String=if(meters>=1000)String.format(java.util.Locale.US,"%.1f كم",meters/1000) else "\${meters.toInt()} م"
 fun formatDuration(seconds:Double):String {val mins=(seconds/60).roundToInt();return if(mins<60)"$mins د" else "\${mins/60} س \${mins%60} د"}
