@@ -21,7 +21,7 @@
 - [ ] Start work and confirm a suitable nearby hotspot is selected automatically from the full Riyadh dataset.
 - [ ] Confirm only hotspots within 3 km are drawn on the map; distant hotspots appear as the driver approaches.
 - [ ] Verify the completed route segment is cyan and remaining segment blue, with distance and ETA updating.
-- [ ] Drive safely off route and verify two reliable fixes more than 45 m from the route trigger a new route promptly.
+- [ ] Drive safely off route and verify two reliable fixes more than 35 m from the route (or one reliable fix beyond 90 m) trigger a new route promptly; verify loop intersections do not cause route-progress jumps.
 - [ ] Verify arrival inside the hotspot's adaptive 120–350 m radius starts the 5-minute wait; leaving the wider reset radius resets arrival state.
 - [ ] With no order marked, verify 5-minute expiry excludes the hotspot for 15 minutes and routes to another.
 - [ ] Tap **تبديل التجمع** and verify the current hotspot is excluded for 10 minutes and a new route is selected.
