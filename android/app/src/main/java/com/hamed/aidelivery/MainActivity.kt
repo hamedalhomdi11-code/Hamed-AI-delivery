@@ -907,7 +907,7 @@ private fun addMapLayers(style:Style) {
     style.addLayer(CircleLayer("hamed-cluster-dot","hamed-clusters").withProperties(circleRadius(7f),circleColor("#087BFF"),circleStrokeColor("#FFFFFF"),circleStrokeWidth(2f)))
     style.addLayer(LineLayer("hamed-route-alternatives","hamed-alternatives").withProperties(lineColor("#AAB8CF"),lineWidth(4f),lineCap("round"),lineJoin("round"),org.maplibre.android.style.layers.PropertyFactory.lineOpacity(0.38f)))
     style.addLayer(LineLayer("hamed-route-left","hamed-left").withProperties(lineColor("#087BFF"),lineWidth(6f),lineCap("round"),lineJoin("round")))
-    style.addLayer(LineLayer("hamed-route-done","hamed-done").withProperties(lineColor("#18E6FF"),lineWidth(6f),lineCap("round"),lineJoin("round")))
+    style.addLayer(LineLayer("hamed-route-done","hamed-done").withProperties(lineColor("#AAB8CF"),lineWidth(6f),lineCap("round"),lineJoin("round")))
     style.addLayer(CircleLayer("hamed-user-halo","hamed-user").withProperties(circleRadius(15f),circleColor("#18E6FF"),circleOpacity(.22f)))
     style.addLayer(SymbolLayer("hamed-user-arrow","hamed-user").withProperties(
         iconImage("hamed-driver-arrow"),iconSize(0.62f),
