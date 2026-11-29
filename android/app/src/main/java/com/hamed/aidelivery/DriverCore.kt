@@ -326,6 +326,7 @@ object SharedDestinationResolver {
             val patterns=listOf(
                 Regex("!3d(-?\\d{1,2}\\.\\d+)!4d(-?\\d{1,3}\\.\\d+)",RegexOption.IGNORE_CASE),
                 Regex("@(-?\\d{1,2}\\.\\d+),\\s*(-?\\d{1,3}\\.\\d+)"),
+                Regex("(?:latitude|lat)\\\"?\\s*[:=]\\s*(-?\\d{1,2}\\.\\d+)[\\s\\S]{0,140}?(?:longitude|lng|lon)\\\"?\\s*[:=]\\s*(-?\\d{1,3}\\.\\d+)",RegexOption.IGNORE_CASE),
                 Regex("(-?\\d{1,2}\\.\\d+)\\s*,\\s*(-?\\d{1,3}\\.\\d+)")
             )
             for(pattern in patterns) {
@@ -337,8 +338,11 @@ object SharedDestinationResolver {
             return null
         }
         parseCoordinates(initial)?.let { return@withContext it }
-        val keys=listOf("q","query","destination","daddr","ll","center","latlng")
+        val keys=listOf("q","query","destination","daddr","ll","center","latlng","address","delivery_address","dropoff","location")
         for(key in keys) uri?.getQueryParameter(key)?.let { parseCoordinates(it)?.let { point -> return@withContext point } }
+        val directLat=uri?.getQueryParameter("lat")?.toDoubleOrNull() ?: uri?.getQueryParameter("latitude")?.toDoubleOrNull()
+        val directLon=uri?.getQueryParameter("lng")?.toDoubleOrNull() ?: uri?.getQueryParameter("lon")?.toDoubleOrNull() ?: uri?.getQueryParameter("longitude")?.toDoubleOrNull()
+        if(directLat!=null && directLon!=null && directLat in 24.0..25.5 && directLon in 45.8..47.8) return@withContext directLat to directLon
         val resolved=runCatching {
             val request=Request.Builder().url(initial).header("User-Agent","Hamed-AI-Delivery/0.3 Android").build()
             client.newCall(request).execute().use { response ->
