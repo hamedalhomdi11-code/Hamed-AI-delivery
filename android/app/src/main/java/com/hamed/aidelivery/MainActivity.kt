@@ -409,15 +409,15 @@ private fun HamedDriverApp() {
                                 val loc=DriverLocation.current
                                 if(loc!=null) m.moveCamera(org.maplibre.android.camera.CameraUpdateFactory.newLatLngZoom(LatLng(loc.latitude,loc.longitude),13.2))
                                 else m.moveCamera(org.maplibre.android.camera.CameraUpdateFactory.newLatLngZoom(LatLng(24.7136,46.6753),11.5))
-                                updateClusterSource(m,clusters)
-                                updateUserSource(m,DriverLocation.current)
+                                updateClusterSource(m,clusters,DriverLocation.current,3000.0)
+                                updateUserSource(m,DriverLocation.current,DriverLocation.current?.bearing ?: 0f)
                                 route?.let { updateRouteSources(m,it,routeIndex) }
                             }
                         }
                     }
-                    LaunchedEffect(clusters,map) { map?.let { updateClusterSource(it,clusters) } }
-                    LaunchedEffect(DriverLocation.current,map) { map?.let { updateUserSource(it,DriverLocation.current) } }
-                    LaunchedEffect(route,map,routeIndex) { map?.let { m -> route?.let { updateRouteSources(m,it,routeIndex) } } }
+                    LaunchedEffect(clusters,map,DriverLocation.current,orderActive,workActive) { map?.let { updateClusterSource(it,if(orderActive || !workActive) emptyList() else clusters,DriverLocation.current,3000.0) } }
+                    LaunchedEffect(DriverLocation.current,map,route,routeIndex) { map?.let { m -> val heading=route?.let { routeBearing(it.coordinates,routeIndex,DriverLocation.current?.bearing ?: 0f) } ?: (DriverLocation.current?.bearing ?: 0f); updateUserSource(m,DriverLocation.current,heading) } }
+                    LaunchedEffect(route,map,routeIndex,orderActive,workActive) { map?.let { m -> if(route!=null && (workActive || orderActive)) updateRouteSources(m,route!!,routeIndex) else clearRouteSources(m) } }
 
                     Column(Modifier.align(Alignment.TopEnd).padding(12.dp),verticalArrangement=Arrangement.spacedBy(9.dp),horizontalAlignment=Alignment.End) {
                         GlowButton("◎", "موقعي") {
@@ -432,10 +432,10 @@ private fun HamedDriverApp() {
                     Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                         if(offlineStatus.isNotBlank()) Surface(color=Deep.copy(alpha=.94f),shape=RoundedCornerShape(12.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Cyan.copy(alpha=.35f))) { Text(offlineStatus,color=if(offlineBusy)Cyan else Lime,fontSize=10.sp,modifier=Modifier.padding(horizontal=12.dp,vertical=8.dp)) }
                         if(route!=null && target!=null) RouteCard(route!!,routeIndex,target!!,onStop={route=null;target=null;spokenInstructionIndex=-1})
-                        if(orderActive) Surface(color=Deep.copy(alpha=.96f),shape=RoundedCornerShape(18.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Lime.copy(alpha=.55f))) {
+                        else if(orderActive) Surface(color=Deep.copy(alpha=.96f),shape=RoundedCornerShape(18.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Lime.copy(alpha=.55f))) {
                             Column(Modifier.fillMaxWidth().padding(14.dp),verticalArrangement=Arrangement.spacedBy(5.dp)) {
-                                Text("الطلب مسجل · البحث متوقف",color=Lime,fontSize=13.sp,fontWeight=FontWeight.Bold)
-                                Text("أكمل التوصيل، ثم اضغط «تم التوصيل» ليبدأ البحث عن تجمع جديد من موقعك الحالي",color=White,fontSize=11.sp)
+                                Text(if(arabic) "الطلب مسجل · البحث متوقف" else "Order active · hotspot search paused",color=Lime,fontSize=13.sp,fontWeight=FontWeight.Bold)
+                                Text(if(arabic) "شارك رابط موقع العميل من هنقرستيشن لاستخراج الوجهة وبدء الملاحة هنا." else "Share the customer's location link from HungerStation to navigate here.",color=White,fontSize=11.sp)
                             }
                         } else TargetCard(target,clusters.size,autoMode,onNavigate={target?.let(::requestRoute)},onExclude={
                             target?.let { excludedUntil=excludedUntil+(it.id to (CourierRules.exclusionUntil(System.currentTimeMillis(),true))); prefs.edit().putString("excluded_until",JSONObject(excludedUntil.mapValues { e -> e.value.toString() }).toString()).apply();target=null;route=null;targetArrivalAt=0L;recalculate(setOf(it.id)) }
