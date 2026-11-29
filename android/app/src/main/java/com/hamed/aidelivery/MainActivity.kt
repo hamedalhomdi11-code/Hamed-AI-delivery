@@ -491,6 +491,7 @@ private fun HamedDriverApp() {
                     CameraPosition.Builder(current)
                         .target(LatLng(smoothLatitude.toDouble(),smoothLongitude.toDouble()))
                         .bearing((((smoothHeading%360f)+360f)%360f).toDouble())
+                        .tilt(60.0)
                         .build()
                 ))
             }
@@ -929,7 +930,9 @@ private fun updateRouteSources(map:MapLibreMap,route:RoutePlan,progressMeters:Do
         val f=feature(items) ?: return """{"type":"FeatureCollection","features":[]}"""
         return JSONObject().put("type","FeatureCollection").put("features",JSONArray().put(f)).toString()
     }
-    val done=points.take(split+1).dropLast(1)+pivot
+    // Keep every original route vertex before the progress segment. Dropping the
+    // last vertex here skips a bend and draws a straight chord from the prior point.
+    val done=points.take(split+1)+pivot
     val left=listOf(pivot)+points.drop(split+1)
     map.style?.getSourceAs<GeoJsonSource>("hamed-done")?.setGeoJson(collection(done))
     map.style?.getSourceAs<GeoJsonSource>("hamed-left")?.setGeoJson(collection(left))
