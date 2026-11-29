@@ -65,4 +65,22 @@ class DriverCoreTest {
         assertTrue(readyScore>ordinaryScore)
     }
 
+    @Test fun fiveMinuteWaitTriggersOnlyWhenNoOrderIsActive() {
+        val arrival=1_000_000L
+        assertTrue(!CourierRules.waitExpired(arrival,arrival+CourierRules.WAIT_WITHOUT_ORDER_MS-1,false))
+        assertTrue(CourierRules.waitExpired(arrival,arrival+CourierRules.WAIT_WITHOUT_ORDER_MS,false))
+        assertTrue(!CourierRules.waitExpired(arrival,arrival+CourierRules.WAIT_WITHOUT_ORDER_MS,true))
+    }
+
+    @Test fun automaticAndManualExclusionsUseDifferentDurations() {
+        val now=10_000L
+        assertEquals(now+15*60*1000L,CourierRules.exclusionUntil(now,false))
+        assertEquals(now+10*60*1000L,CourierRules.exclusionUntil(now,true))
+    }
+
+    @Test fun arrivalRadiusHasHysteresisToPreventTimerFlicker() {
+        assertTrue(120.0<CourierRules.ARRIVAL_RESET_RADIUS_METERS)
+        assertTrue(CourierRules.ARRIVAL_RESET_RADIUS_METERS>CourierRules.ARRIVAL_RADIUS_METERS)
+    }
+
 }
