@@ -155,8 +155,8 @@ private fun HamedDriverApp() {
     var places by remember { mutableStateOf(DriverDatabase.all()) }
     var neighborhoods by remember { mutableStateOf(DriverDatabase.allNeighborhoods()) }
     val dbStats=remember { DriverDatabase.stats() }
-    var workActive by remember { mutableStateOf(false) }
-    var orderActive by remember { mutableStateOf(false) }
+    var workActive by remember { mutableStateOf(prefs.getBoolean("work_active",false)) }
+    var orderActive by remember { mutableStateOf(prefs.getBoolean("order_active",false)) }
     var clusters by remember { mutableStateOf(emptyList<RestaurantCluster>()) }
     var target by remember { mutableStateOf<RestaurantCluster?>(null) }
     var route by remember { mutableStateOf<RoutePlan?>(null) }
@@ -292,7 +292,7 @@ private fun HamedDriverApp() {
 
     val permission= rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
         if(grants[Manifest.permission.ACCESS_FINE_LOCATION]==true || grants[Manifest.permission.ACCESS_COARSE_LOCATION]==true) DriverLocation.start(context)
-        else { workActive=false; error="يلزم إذن الموقع لبدء العمل واكتشاف أقرب التجمعات" }
+        else { workActive=false;prefs.edit().putBoolean("work_active",false).apply(); error="يلزم إذن الموقع لبدء العمل واكتشاف أقرب التجمعات" }
     }
 
     LaunchedEffect(error) { if(error!=null) { kotlinx.coroutines.delay(3500); error=null } }
@@ -389,13 +389,13 @@ private fun HamedDriverApp() {
                 BottomControls(
                     tracking=DriverLocation.tracking,auto=autoMode,busy=busy,workActive=workActive,orderActive=orderActive,
                     onStartWork={
-                        workActive=true;orderActive=false;autoMode=true;prefs.edit().putBoolean("auto_mode",true).apply();status="بدأ البحث عن أقرب تجمع مطاعم";
+                        workActive=true;orderActive=false;autoMode=true;prefs.edit().putBoolean("work_active",true).putBoolean("order_active",false).putBoolean("auto_mode",true).apply();status="بدأ البحث عن أقرب تجمع مطاعم";
                         if(ContextCompat.checkSelfPermission(context,Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED || ContextCompat.checkSelfPermission(context,Manifest.permission.ACCESS_COARSE_LOCATION)==PackageManager.PERMISSION_GRANTED) DriverLocation.start(context)
                         else permission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION))
                     },
-                    onStopWork={workActive=false;orderActive=false;target=null;route=null;targetArrivalAt=0L;DriverLocation.stop(context);status="تم إيقاف العمل"},
-                    onOrder={orderActive=true;route=null;targetArrivalAt=0L;status="تم تسجيل وصول الطلب؛ البحث متوقف حتى إنهاء التوصيل"},
-                    onDelivered={orderActive=false;target=null;route=null;targetArrivalAt=0L;status="تم إنهاء التوصيل؛ يجري البحث عن تجمع جديد";recalculate()},
+                    onStopWork={workActive=false;orderActive=false;prefs.edit().putBoolean("work_active",false).putBoolean("order_active",false).apply();target=null;route=null;targetArrivalAt=0L;DriverLocation.stop(context);status="تم إيقاف العمل"},
+                    onOrder={orderActive=true;prefs.edit().putBoolean("order_active",true).apply();route=null;targetArrivalAt=0L;status="تم تسجيل وصول الطلب؛ البحث متوقف حتى إنهاء التوصيل"},
+                    onDelivered={orderActive=false;prefs.edit().putBoolean("order_active",false).apply();target=null;route=null;targetArrivalAt=0L;status="تم إنهاء التوصيل؛ يجري البحث عن تجمع جديد";recalculate()},
                     onManualSwitch={
                         val current=target
                         if(current!=null){excludedUntil=excludedUntil+(current.id to (System.currentTimeMillis()+10*60*1000));prefs.edit().putString("excluded_until",JSONObject(excludedUntil.mapValues { e -> e.value.toString() }).toString()).apply()}
