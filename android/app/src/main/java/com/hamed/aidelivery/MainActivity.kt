@@ -91,6 +91,7 @@ import org.maplibre.android.style.sources.GeoJsonSource
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.max
 
 private val Night = Color(0xFF06102B)
