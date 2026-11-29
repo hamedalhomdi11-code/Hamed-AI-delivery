@@ -308,11 +308,28 @@ fun routeBearing(route:List<Pair<Double,Double>>,index:Int,fallback:Float=0f):Fl
     return ((Math.toDegrees(atan2(y,x))+360.0)%360.0).toFloat()
 }
 
-fun nearestRouteIndex(route:List<Pair<Double,Double>>,lat:Double,lon:Double):Int {
-    if(route.isEmpty()) return 0
-    var best=0;var bestDistance=Double.MAX_VALUE
-    route.forEachIndexed{i,p->val d=ClusterEngine.distance(lat,lon,p.first,p.second);if(d<bestDistance){bestDistance=d;best=i}}
-    return best
+fun nearestRouteIndex(route:List<Pair<Double,Double>>,lat:Double,lon:Double,previousIndex:Int=0):Int {
+    if(route.size<2) return 0
+    val start=(previousIndex-2).coerceIn(0,route.lastIndex-1)
+    val end=(previousIndex+100).coerceIn(start+1,route.lastIndex)
+    val metersPerLat=111320.0
+    val metersPerLon=111320.0*cos(Math.toRadians(lat)).coerceAtLeast(0.01)
+    var bestIndex=start
+    var bestDistance=Double.MAX_VALUE
+    for(i in start until end) {
+        val a=route[i];val b=route[i+1]
+        val ax=(a.second-lon)*metersPerLon;val ay=(a.first-lat)*metersPerLat
+        val bx=(b.second-lon)*metersPerLon;val by=(b.first-lat)*metersPerLat
+        val dx=bx-ax;val dy=by-ay;val denom=dx*dx+dy*dy
+        val t=if(denom<0.001) 0.0 else (-(ax*dx+ay*dy)/denom).coerceIn(0.0,1.0)
+        val px=ax+t*dx;val py=ay+t*dy
+        val distance=px*px+py*py
+        if(distance<bestDistance) {
+            bestDistance=distance
+            bestIndex=if(t>=0.5) i+1 else i
+        }
+    }
+    return bestIndex.coerceAtLeast((previousIndex-2).coerceAtLeast(0))
 }
 
 object SharedDestinationResolver {
