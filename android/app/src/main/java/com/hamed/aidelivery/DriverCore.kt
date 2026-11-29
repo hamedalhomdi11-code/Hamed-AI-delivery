@@ -12,7 +12,7 @@ import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 import kotlin.math.*
 
-data class FoodPlace(val id: String,val name: String,val latitude: Double,val longitude: Double,val kind: String)
+data class FoodPlace(val id:String,val name:String,val latitude:Double,val longitude:Double,val kind:String,val cuisine:String="",val openingHours:String="",val deliveryCapable:Boolean=false,val takeawayCapable:Boolean=false)
 data class RestaurantCluster(val id: String,val latitude: Double,val longitude: Double,val places: List<FoodPlace>,val score: Double) {
     val count: Int get() = places.size
     val label: String get() = places.firstOrNull()?.name?.let { "$it + ${count - 1}" } ?: "تجمع مطاعم"
@@ -26,16 +26,23 @@ object DriverDatabase {
     fun init(context: Context) { if (helper == null) synchronized(this) { if (helper == null) helper = PlacesDb(context.applicationContext) } }
     fun all(): List<FoodPlace> = helper?.all() ?: emptyList()
     fun replace(items: List<FoodPlace>) { helper?.replace(items) }
-    private class PlacesDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, 1) {
+    private class PlacesDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, 2) {
         override fun onCreate(db: SQLiteDatabase) {
-            db.execSQL("CREATE TABLE places(id TEXT PRIMARY KEY, name TEXT NOT NULL, lat REAL NOT NULL, lon REAL NOT NULL, kind TEXT NOT NULL, updated INTEGER NOT NULL)")
+            db.execSQL("CREATE TABLE places(id TEXT PRIMARY KEY, name TEXT NOT NULL, lat REAL NOT NULL, lon REAL NOT NULL, kind TEXT NOT NULL, cuisine TEXT NOT NULL DEFAULT '', opening_hours TEXT NOT NULL DEFAULT '', delivery INTEGER NOT NULL DEFAULT 0, takeaway INTEGER NOT NULL DEFAULT 0, updated INTEGER NOT NULL)")
             db.execSQL("CREATE INDEX places_geo ON places(lat, lon)")
         }
-        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {}
+        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+            if(oldVersion<2) {
+                db.execSQL("ALTER TABLE places ADD COLUMN cuisine TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE places ADD COLUMN opening_hours TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE places ADD COLUMN delivery INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE places ADD COLUMN takeaway INTEGER NOT NULL DEFAULT 0")
+            }
+        }
         fun all(): List<FoodPlace> {
             val result = mutableListOf<FoodPlace>()
-            readableDatabase.rawQuery("SELECT id,name,lat,lon,kind FROM places", null).use { c ->
-                while (c.moveToNext()) result += FoodPlace(c.getString(0), c.getString(1), c.getDouble(2), c.getDouble(3), c.getString(4))
+            readableDatabase.rawQuery("SELECT id,name,lat,lon,kind,cuisine,opening_hours,delivery,takeaway FROM places", null).use { c ->
+                while (c.moveToNext()) result += FoodPlace(c.getString(0),c.getString(1),c.getDouble(2),c.getDouble(3),c.getString(4),c.getString(5),c.getString(6),c.getInt(7)==1,c.getInt(8)==1)
             }
             return result
         }
@@ -45,7 +52,7 @@ object DriverDatabase {
             try {
                 db.delete("places", null, null)
                 val now = System.currentTimeMillis()
-                items.forEach { p -> db.execSQL("INSERT OR REPLACE INTO places VALUES(?,?,?,?,?,?)", arrayOf(p.id,p.name,p.latitude,p.longitude,p.kind,now)) }
+                items.forEach { p -> db.execSQL("INSERT OR REPLACE INTO places VALUES(?,?,?,?,?,?,?,?,?,?)", arrayOf(p.id,p.name,p.latitude,p.longitude,p.kind,p.cuisine,p.openingHours,if(p.deliveryCapable)1 else 0,if(p.takeawayCapable)1 else 0,now)) }
                 db.setTransactionSuccessful()
             } finally { db.endTransaction() }
         }
@@ -54,9 +61,11 @@ object DriverDatabase {
 
 object RiyadhFoodSource {
     private const val QUERY = """[out:json][timeout:45];(
-      node["amenity"~"^(restaurant|fast_food|cafe|food_court)$"](24.35,46.25,25.15,47.20);
-      way["amenity"~"^(restaurant|fast_food|cafe|food_court)$"](24.35,46.25,25.15,47.20);
-      relation["amenity"~"^(restaurant|fast_food|cafe|food_court)$"](24.35,46.25,25.15,47.20);
+      node["amenity"~"^(restaurant|fast_food|cafe|food_court|ice_cream)$"](24.35,46.25,25.15,47.20);
+      node["shop"="bakery"](24.35,46.25,25.15,47.20);
+      way["amenity"~"^(restaurant|fast_food|cafe|food_court|ice_cream)$"](24.35,46.25,25.15,47.20);
+      way["shop"="bakery"](24.35,46.25,25.15,47.20);
+      relation["amenity"~"^(restaurant|fast_food|cafe|food_court|ice_cream)$"](24.35,46.25,25.15,47.20);
     );out center tags;"""
     private val client = OkHttpClient.Builder().connectTimeout(20,TimeUnit.SECONDS).readTimeout(60,TimeUnit.SECONDS).callTimeout(75,TimeUnit.SECONDS).build()
     suspend fun refresh(): List<FoodPlace> = withContext(Dispatchers.IO) {
@@ -75,7 +84,8 @@ object RiyadhFoodSource {
                 val lon = if (item.has("lon")) item.optDouble("lon") else center?.optDouble("lon") ?: continue
                 if (!lat.isFinite() || !lon.isFinite()) continue
                 val name = tags.optString("name:ar").ifBlank { tags.optString("name").ifBlank { tags.optString("cuisine").ifBlank { "مطعم بدون اسم" } } }
-                result += FoodPlace("${item.optString("type")}/${item.optLong("id")}",name,lat,lon,tags.optString("amenity","restaurant"))
+                val kind=tags.optString("amenity").ifBlank { tags.optString("shop","restaurant") }
+                result += FoodPlace("${item.optString("type")}/${item.optLong("id")}",name,lat,lon,kind,tags.optString("cuisine"),tags.optString("opening_hours"),tags.optString("delivery").equals("yes",true),tags.optString("takeaway").equals("yes",true))
             }
             result.distinctBy { it.id }.also { DriverDatabase.replace(it) }
         }
@@ -122,7 +132,8 @@ object ClusterEngine {
             val id=nearby.map { it.id }.sorted().joinToString("|").hashCode().toUInt().toString(16)
             if(id in excluded) null else {
                 val meters=distance(originLat,originLon,lat,lon)
-                val score=nearby.size.toDouble()*100.0/(1.0+meters/1000.0)
+                val courierReady=nearby.count { it.deliveryCapable || it.takeawayCapable }
+                val score=(nearby.size.toDouble()+courierReady*0.25)*100.0/(1.0+meters/1000.0)
                 RestaurantCluster(id,lat,lon,nearby,score)
             }
         }.sortedByDescending { it.score }.toList()
