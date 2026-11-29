@@ -392,7 +392,7 @@ object SharedDestinationResolver {
         for(key in keys) uri?.getQueryParameter(key)?.let { parseCoordinates(it)?.let { point -> return@withContext point } }
         val directLat=uri?.getQueryParameter("lat")?.toDoubleOrNull() ?: uri?.getQueryParameter("latitude")?.toDoubleOrNull()
         val directLon=uri?.getQueryParameter("lng")?.toDoubleOrNull() ?: uri?.getQueryParameter("lon")?.toDoubleOrNull() ?: uri?.getQueryParameter("longitude")?.toDoubleOrNull()
-        if(directLat!=null && directLon!=null && directLat in 24.0..25.5 && directLon in 45.8..47.8) return@withContext directLat to directLon
+        if(directLat!=null && directLon!=null && directLat in -90.0..90.0 && directLon in -180.0..180.0) return@withContext directLat to directLon
         val resolved=runCatching {
             val request=Request.Builder().url(initial).header("User-Agent","Hamed-AI-Delivery/0.3 Android").build()
             client.newCall(request).execute().use { response ->
