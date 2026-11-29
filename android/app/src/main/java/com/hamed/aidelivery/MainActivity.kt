@@ -82,6 +82,7 @@ import org.maplibre.android.style.layers.PropertyFactory.textRotate
 import org.maplibre.android.style.layers.PropertyFactory.textRotationAlignment
 import org.maplibre.android.style.layers.PropertyFactory.textAllowOverlap
 import org.maplibre.android.style.layers.PropertyFactory.iconImage
+import org.maplibre.android.style.layers.PropertyFactory.iconAnchor
 import org.maplibre.android.style.layers.PropertyFactory.iconRotate
 import org.maplibre.android.style.layers.PropertyFactory.iconRotationAlignment
 import org.maplibre.android.style.layers.PropertyFactory.iconAllowOverlap
@@ -241,7 +242,7 @@ private fun HamedDriverApp() {
     val gpsFix=DriverLocation.current
     // The arrow and route-colour split share one animated distance along the same polyline.
     val animatedRouteDistance=androidx.compose.runtime.key(routeGeneration) {
-        animateFloatAsState(targetValue=routeProgressMeters,animationSpec=tween(1050),label="forward-route-progress").value
+        animateFloatAsState(targetValue=routeProgressMeters,animationSpec=tween(360),label="forward-route-progress").value
     }
     val displayedRoutePoint=remember(routeGeneration,animatedRouteDistance) {
         route?.let { routeProgressAtDistance(it.coordinates,animatedRouteDistance.toDouble()).point }
@@ -252,14 +253,15 @@ private fun HamedDriverApp() {
     val interpolatedGpsLongitude by animateFloatAsState(targetValue=gpsLongitudeTarget,animationSpec=tween(700),label="gps-interpolation-longitude")
     val smoothLatitude=(displayedRoutePoint?.first ?: interpolatedGpsLatitude.toDouble()).toFloat()
     val smoothLongitude=(displayedRoutePoint?.second ?: interpolatedGpsLongitude.toDouble()).toFloat()
-    val rawHeading=route?.let { routeBearingAtDistance(it.coordinates,animatedRouteDistance.toDouble(),gpsFix?.bearing ?: 0f) } ?: (gpsFix?.bearing ?: 0f)
+    val turnLookAheadMeters=((gpsFix?.speed ?: 0f).coerceAtLeast(0f)*0.5f).coerceIn(1.0f,10.0f)
+    val rawHeading=route?.let { routeBearingAtDistance(it.coordinates,routeProgressMeters.toDouble()+turnLookAheadMeters,gpsFix?.bearing ?: 0f) } ?: (gpsFix?.bearing ?: 0f)
     var headingTarget by remember { mutableFloatStateOf(rawHeading) }
     LaunchedEffect(rawHeading) {
         val delta=((rawHeading-headingTarget+540f)%360f)-180f
         headingTarget += delta
     }
     // Rotation starts only when the animated arrow enters the next segment.
-    val smoothHeading by animateFloatAsState(targetValue=headingTarget,animationSpec=tween(2300),label="smooth-driver-heading")
+    val smoothHeading by animateFloatAsState(targetValue=headingTarget,animationSpec=tween(260),label="smooth-driver-heading")
 
 
     DisposableEffect(context) {
@@ -271,7 +273,7 @@ private fun HamedDriverApp() {
                 if(lat.isFinite() && lon.isFinite()) {
                     DriverLocation.current=Location("hamed-service").apply {
                         latitude=lat;longitude=lon;accuracy=intent.getFloatExtra("accuracy",50f)
-                        time=intent.getLongExtra("time",System.currentTimeMillis()); if(intent.getBooleanExtra("has_bearing",false)) bearing=intent.getFloatExtra("bearing",0f)
+                        time=intent.getLongExtra("time",System.currentTimeMillis()); if(intent.getBooleanExtra("has_bearing",false)) bearing=intent.getFloatExtra("bearing",0f); speed=intent.getFloatExtra("speed",0f)
                     }
                     DriverLocation.tracking=true
                     DriverLocation.message="دقة الموقع ±${DriverLocation.current?.accuracy?.toInt() ?: 0} م · تتبع بالخلفية"
@@ -483,13 +485,16 @@ private fun HamedDriverApp() {
         onDispose { activeMap?.removeOnCameraMoveStartedListener(gestureListener) }
     }
 
-    LaunchedEffect(smoothLatitude,smoothLongitude,smoothHeading,followMe,map) {
+    LaunchedEffect(smoothLatitude,smoothLongitude,smoothHeading,followMe,map,workActive,orderActive,externalNavigationActive) {
         if(followMe && smoothLatitude!=0f && smoothLongitude!=0f) {
             map?.let { m ->
                 val current=m.cameraPosition
+                val navigationCameraActive=workActive || orderActive || externalNavigationActive
                 m.moveCamera(org.maplibre.android.camera.CameraUpdateFactory.newCameraPosition(
                     CameraPosition.Builder(current)
                         .target(LatLng(smoothLatitude.toDouble(),smoothLongitude.toDouble()))
+                        .zoom(if(navigationCameraActive) maxOf(current.zoom,17.4) else current.zoom)
+                        .tilt(if(navigationCameraActive) 52.0 else current.tilt)
                         .bearing((((smoothHeading%360f)+360f)%360f).toDouble())
                         .build()
                 ))
@@ -516,13 +521,15 @@ private fun HamedDriverApp() {
                                 else m.moveCamera(org.maplibre.android.camera.CameraUpdateFactory.newLatLngZoom(LatLng(24.7136,46.6753),11.5))
                                 updateClusterSource(m,clusters,DriverLocation.current,3000.0)
                                 updateUserSource(m,DriverLocation.current,DriverLocation.current?.bearing ?: 0f)
-                                 route?.let { updateRouteSources(m,it,animatedRouteDistance.toDouble()) }
+                                updateDestinationSource(m,target)
+                                route?.let { updateRouteSources(m,it,routeProgressMeters.toDouble()) }
                             }
                         }
                     }
                     LaunchedEffect(clusters,map,DriverLocation.current,orderActive,workActive) { map?.let { updateClusterSource(it,if(orderActive || !workActive) emptyList() else clusters,DriverLocation.current,3000.0) } }
+                    LaunchedEffect(target,map) { map?.let { updateDestinationSource(it,target) } }
                     LaunchedEffect(smoothLatitude,smoothLongitude,smoothHeading,map,route,routeIndex,DriverLocation.current) { map?.let { m -> val raw=DriverLocation.current; val display=raw?.let { android.location.Location(it).apply { latitude=smoothLatitude.toDouble();longitude=smoothLongitude.toDouble() } }; updateUserSource(m,display,smoothHeading) } }
-                    LaunchedEffect(route,map,animatedRouteDistance,orderActive,workActive,externalNavigationActive) { map?.let { m -> if(route!=null && (workActive || orderActive || externalNavigationActive)) updateRouteSources(m,route!!,animatedRouteDistance.toDouble()) else clearRouteSources(m) } }
+                    LaunchedEffect(route,map,routeProgressMeters,orderActive,workActive,externalNavigationActive) { map?.let { m -> if(route!=null && (workActive || orderActive || externalNavigationActive)) updateRouteSources(m,route!!,routeProgressMeters.toDouble()) else clearRouteSources(m) } }
 
                     Column(Modifier.align(Alignment.TopEnd).padding(12.dp),verticalArrangement=Arrangement.spacedBy(9.dp),horizontalAlignment=Alignment.End) {
                         GlowButton("◎",if(arabic) "موقعي" else "My location") {
@@ -839,6 +846,26 @@ private fun comicEnglish(instruction:String):String {
     }
 }
 
+private fun createDestinationPinBitmap():Bitmap {
+    val bitmap=Bitmap.createBitmap(96,128,Bitmap.Config.ARGB_8888)
+    val canvas=Canvas(bitmap)
+    val pin=Path().apply {
+        moveTo(48f,124f)
+        cubicTo(39f,108f,12f,78f,12f,48f)
+        cubicTo(12f,27f,28f,10f,48f,10f)
+        cubicTo(68f,10f,84f,27f,84f,48f)
+        cubicTo(84f,78f,57f,108f,48f,124f)
+        close()
+    }
+    val glow=Paint(Paint.ANTI_ALIAS_FLAG).apply { color=android.graphics.Color.argb(90,255,55,85);setShadowLayer(12f,0f,3f,android.graphics.Color.RED) }
+    canvas.drawPath(pin,glow)
+    canvas.drawPath(pin,Paint(Paint.ANTI_ALIAS_FLAG).apply { color=android.graphics.Color.WHITE;style=Paint.Style.STROKE;strokeWidth=8f })
+    canvas.drawPath(pin,Paint(Paint.ANTI_ALIAS_FLAG).apply { color=android.graphics.Color.rgb(255,55,85) })
+    canvas.drawCircle(48f,48f,16f,Paint(Paint.ANTI_ALIAS_FLAG).apply { color=android.graphics.Color.WHITE })
+    canvas.drawCircle(48f,48f,8f,Paint(Paint.ANTI_ALIAS_FLAG).apply { color=android.graphics.Color.rgb(6,16,43) })
+    return bitmap
+}
+
 private fun createDriverArrowBitmap():Bitmap {
     val bitmap=Bitmap.createBitmap(96,96,Bitmap.Config.ARGB_8888)
     val canvas=Canvas(bitmap)
@@ -869,7 +896,9 @@ private fun createDriverArrowBitmap():Bitmap {
 private fun addMapLayers(style:Style) {
     val empty="""{"type":"FeatureCollection","features":[]}"""
     style.addImage("hamed-driver-arrow",createDriverArrowBitmap())
+    style.addImage("hamed-destination-pin",createDestinationPinBitmap())
     style.addSource(GeoJsonSource("hamed-user",empty))
+    style.addSource(GeoJsonSource("hamed-destination",empty))
     style.addSource(GeoJsonSource("hamed-clusters",empty))
     style.addSource(GeoJsonSource("hamed-done",empty))
     style.addSource(GeoJsonSource("hamed-left",empty))
@@ -883,6 +912,10 @@ private fun addMapLayers(style:Style) {
     style.addLayer(SymbolLayer("hamed-user-arrow","hamed-user").withProperties(
         iconImage("hamed-driver-arrow"),iconSize(0.62f),
         iconRotate(Expression.get("bearing")),iconRotationAlignment("map"),
+        iconAllowOverlap(true),iconIgnorePlacement(true)
+    ))
+    style.addLayer(SymbolLayer("hamed-destination-marker","hamed-destination").withProperties(
+        iconImage("hamed-destination-pin"),iconSize(0.78f),iconAnchor("bottom"),
         iconAllowOverlap(true),iconIgnorePlacement(true)
     ))
 }
@@ -905,6 +938,14 @@ private fun updateUserSource(map:MapLibreMap,location:Location?,heading:Float=0f
         .put("geometry",JSONObject().put("type","Point").put("coordinates",JSONArray().put(location.longitude).put(location.latitude)))
         .put("properties",JSONObject().put("bearing",heading)))
     map.style?.getSourceAs<GeoJsonSource>("hamed-user")?.setGeoJson(JSONObject().put("type","FeatureCollection").put("features",features).toString())
+}
+
+private fun updateDestinationSource(map:MapLibreMap,destination:RestaurantCluster?) {
+    val features=JSONArray()
+    if(destination!=null) features.put(JSONObject().put("type","Feature")
+        .put("geometry",JSONObject().put("type","Point").put("coordinates",JSONArray().put(destination.longitude).put(destination.latitude)))
+        .put("properties",JSONObject().put("id",destination.id)))
+    map.style?.getSourceAs<GeoJsonSource>("hamed-destination")?.setGeoJson(JSONObject().put("type","FeatureCollection").put("features",features).toString())
 }
 
 private fun clearRouteSources(map:MapLibreMap) {
