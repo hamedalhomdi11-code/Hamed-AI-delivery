@@ -352,6 +352,33 @@ private fun HamedDriverApp() {
         val selected=target
         if(workActive && !orderActive && selected!=null && route==null && !busy && DriverLocation.current!=null) requestRoute(selected)
     }
+    LaunchedEffect(workActive,orderActive,autoMode,target?.id) {
+        while(workActive && !orderActive && autoMode && target!=null) {
+            val selected=target
+            val loc=DriverLocation.current
+            if(selected!=null && loc!=null) {
+                val now=System.currentTimeMillis()
+                val distance=ClusterEngine.distance(loc.latitude,loc.longitude,selected.latitude,selected.longitude)
+                if(distance<CourierRules.arrivalRadiusMeters(selected.radiusMeters)) {
+                    if(targetArrivalAt==0L) {
+                        targetArrivalAt=now
+                        status=if(arabic) "وصلت إلى التجمع؛ بدأ عداد الخمس دقائق" else "Hotspot reached; five-minute timer started"
+                    }
+                    if(CourierRules.waitExpired(targetArrivalAt,now,orderActive)) {
+                        excludedUntil=excludedUntil+(selected.id to CourierRules.exclusionUntil(now,false))
+                        prefs.edit().putString("excluded_until",JSONObject(excludedUntil.mapValues { it.value.toString() }).toString()).apply()
+                        target=null;route=null;targetArrivalAt=0L
+                        status=if(arabic) "انتهت خمس دقائق دون طلب؛ استُبعد التجمع 15 دقيقة ويجري اختيار التالي" else "Five minutes without an order; hotspot excluded for 15 minutes"
+                        recalculate(setOf(selected.id))
+                        break
+                    }
+                } else if(distance>CourierRules.resetRadiusMeters(selected.radiusMeters)) {
+                    targetArrivalAt=0L
+                }
+            }
+            kotlinx.coroutines.delay(1000)
+        }
+    }
     LaunchedEffect(DriverLocation.current?.latitude,DriverLocation.current?.longitude) {
         val loc=DriverLocation.current ?: return@LaunchedEffect
         recalculate()
@@ -376,19 +403,6 @@ private fun HamedDriverApp() {
                 lastRerouteAt=now;offRouteCount=0;status=if(arabic) "انحراف عن المسار؛ إعادة التوجيه الآن" else "Off route — recalculating now"
                 target?.let { requestRoute(it,force=true) }
             }
-        }
-        val t=target
-        if(t!=null && workActive && !orderActive && autoMode) {
-            val distanceToTarget=ClusterEngine.distance(loc.latitude,loc.longitude,t.latitude,t.longitude)
-            val now=System.currentTimeMillis()
-            if(distanceToTarget<CourierRules.arrivalRadiusMeters(t.radiusMeters)) {
-                if(targetArrivalAt==0L) { targetArrivalAt=now;status="وصلت إلى التجمع؛ يبدأ احتساب وقت الانتظار" }
-                if(CourierRules.waitExpired(targetArrivalAt,now,orderActive)) {
-                    excludedUntil=excludedUntil+(t.id to (CourierRules.exclusionUntil(now,false)))
-                    prefs.edit().putString("excluded_until",JSONObject(excludedUntil.mapValues { e -> e.value.toString() }).toString()).apply()
-                    target=null;route=null;targetArrivalAt=0L;status="انتهت خمس دقائق دون طلب؛ استُبعد التجمع 15 دقيقة ويجري اختيار التالي";recalculate(setOf(t.id))
-                }
-            } else if(distanceToTarget>CourierRules.resetRadiusMeters(t.radiusMeters)) targetArrivalAt=0L
         }
         target?.let { active -> if(workActive && !orderActive && route==null && !busy && DriverLocation.tracking) requestRoute(active) }
     }
