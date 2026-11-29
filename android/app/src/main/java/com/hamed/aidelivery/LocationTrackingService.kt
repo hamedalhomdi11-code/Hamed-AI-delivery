@@ -89,7 +89,9 @@ class LocationTrackingService : Service() {
                     .putExtra("lat", location.latitude)
                     .putExtra("lon", location.longitude)
                     .putExtra("accuracy", location.accuracy)
-                    .putExtra("time", location.time))
+                    .putExtra("time", location.time)
+                    .putExtra("bearing", if(location.hasBearing()) location.bearing else 0f)
+                    .putExtra("has_bearing", location.hasBearing()))
             }
             override fun onProviderDisabled(provider: String) {}
             override fun onProviderEnabled(provider: String) {}
