@@ -153,6 +153,7 @@ private fun HomeScreen(onOpenTasks: () -> Unit) {
     val context = LocalContext.current
     val locationManager = remember { context.getSystemService(Context.LOCATION_SERVICE) as LocationManager }
     var locationStatus by remember { mutableStateOf("لم يبدأ تتبع الموقع") }
+    var isLocationTracking by remember { mutableStateOf(false) }
     var permissionGranted by remember {
         mutableStateOf(
             ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
@@ -187,10 +188,12 @@ private fun HomeScreen(onOpenTasks: () -> Unit) {
         }
         if (provider == null) {
             locationStatus = "خدمات الموقع معطلة في الجهاز"
+            isLocationTracking = false
             return
         }
         try {
             locationManager.requestLocationUpdates(provider, 5000L, 10f, locationListener, Looper.getMainLooper())
+            isLocationTracking = true
             locationStatus = "جارٍ انتظار قراءة الموقع..."
         } catch (_: SecurityException) {
             locationStatus = "تعذر الوصول إلى الموقع؛ تحقق من الأذونات"
@@ -219,15 +222,30 @@ private fun HomeScreen(onOpenTasks: () -> Unit) {
                 Text(locationStatus, color = Muted, fontSize = 12.sp)
                 Button(
                     onClick = {
-                        if (permissionGranted) startLocationUpdates()
-                        else permissionLauncher.launch(arrayOf(
-                            Manifest.permission.ACCESS_FINE_LOCATION,
-                            Manifest.permission.ACCESS_COARSE_LOCATION
-                        ))
+                        if (isLocationTracking) {
+                            locationManager.removeUpdates(locationListener)
+                            isLocationTracking = false
+                            locationStatus = "تم إيقاف تحديث الموقع"
+                        } else if (permissionGranted) {
+                            startLocationUpdates()
+                        } else {
+                            permissionLauncher.launch(arrayOf(
+                                Manifest.permission.ACCESS_FINE_LOCATION,
+                                Manifest.permission.ACCESS_COARSE_LOCATION
+                            ))
+                        }
                     },
                     modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = Ink)
-                ) { Text(if (permissionGranted) "بدء تحديث الموقع أثناء استخدام التطبيق" else "السماح بالموقع وبدء التحديث") }
+                ) {
+                    Text(
+                        when {
+                            isLocationTracking -> "إيقاف تحديث الموقع"
+                            permissionGranted -> "بدء تحديث الموقع أثناء استخدام التطبيق"
+                            else -> "السماح بالموقع وبدء التحديث"
+                        }
+                    )
+                }
             }
         }
         StatusRow("الطلبات", "غير متصل", "لا يوجد مصدر طلبات مربوط")
