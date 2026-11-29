@@ -22,6 +22,7 @@ data class RestaurantCluster(val id:String,val latitude:Double,val longitude:Dou
 }
 data class RouteInstruction(val text:String,val latitude:Double,val longitude:Double,val atRouteIndex:Int)
 data class RoutePlan(val coordinates: List<Pair<Double, Double>>,val distanceMeters: Double,val durationSeconds: Double,val instructions:List<RouteInstruction> = emptyList())
+data class RouteProgress(val segmentIndex:Int,val fraction:Double,val distanceAlongMeters:Double,val point:Pair<Double,Double>,val deviationMeters:Double)
 
 data class RiyadhDatabaseStats(val totalRecords:Int,val activePlaces:Int,val restaurants:Int,val restaurantClusters:Int,val compactHotspots:Int,val districts:Int)
 private data class RiyadhClusterMeta(val latitude:Double,val longitude:Double,val radius:Double,val district:String,val name:String)
@@ -245,15 +246,97 @@ object ClusterEngine {
     }
 }
 
+
+private fun routeCumulativeDistances(route:List<Pair<Double,Double>>):DoubleArray {
+    val cumulative=DoubleArray(route.size)
+    for(i in 1 until route.size) {
+        val a=route[i-1];val b=route[i]
+        cumulative[i]=cumulative[i-1]+ClusterEngine.distance(a.first,a.second,b.first,b.second)
+    }
+    return cumulative
+}
+
+fun routeProgressAtDistance(route:List<Pair<Double,Double>>,distanceMeters:Double):RouteProgress {
+    if(route.isEmpty()) return RouteProgress(0,0.0,0.0,0.0 to 0.0,Double.MAX_VALUE)
+    if(route.size==1) return RouteProgress(0,0.0,0.0,route.first(),0.0)
+    val cumulative=routeCumulativeDistances(route)
+    val d=distanceMeters.coerceIn(0.0,cumulative.last())
+    var segment=0
+    while(segment<route.lastIndex-1 && cumulative[segment+1]<d) segment++
+    val length=(cumulative[segment+1]-cumulative[segment]).coerceAtLeast(0.000001)
+    val fraction=((d-cumulative[segment])/length).coerceIn(0.0,1.0)
+    val a=route[segment];val b=route[segment+1]
+    val point=(a.first+(b.first-a.first)*fraction) to (a.second+(b.second-a.second)*fraction)
+    return RouteProgress(segment,fraction,d,point,0.0)
+}
+
+fun routeLengthMeters(route:List<Pair<Double,Double>>):Double =
+    if(route.size<2) 0.0 else routeCumulativeDistances(route).last()
+
+fun matchForwardRouteProgress(route:List<Pair<Double,Double>>,latitude:Double,longitude:Double,previous:RouteProgress?=null):RouteProgress {
+    if(route.isEmpty()) return RouteProgress(0,0.0,0.0,latitude to longitude,Double.MAX_VALUE)
+    if(route.size==1) return RouteProgress(0,0.0,0.0,route.first(),ClusterEngine.distance(latitude,longitude,route[0].first,route[0].second))
+    val cumulative=routeCumulativeDistances(route)
+    val start=previous?.segmentIndex?.coerceIn(0,route.lastIndex-1) ?: 0
+    val end=(start+120).coerceAtMost(route.lastIndex-1)
+    val metersPerLat=111320.0
+    val metersPerLon=111320.0*cos(Math.toRadians(latitude)).coerceAtLeast(0.01)
+    var bestDistance=Double.MAX_VALUE
+    var bestAlong=previous?.distanceAlongMeters ?: 0.0
+    var bestSegment=start
+    var bestFraction=previous?.fraction ?: 0.0
+    var bestPoint=previous?.point ?: route.first()
+    for(i in start..end) {
+        val a=route[i];val b=route[i+1]
+        val ax=(a.second-longitude)*metersPerLon;val ay=(a.first-latitude)*metersPerLat
+        val bx=(b.second-longitude)*metersPerLon;val by=(b.first-latitude)*metersPerLat
+        val dx=bx-ax;val dy=by-ay;val denom=dx*dx+dy*dy
+        var t=if(denom<0.001) 0.0 else (-(ax*dx+ay*dy)/denom).coerceIn(0.0,1.0)
+        val segmentLength=(cumulative[i+1]-cumulative[i]).coerceAtLeast(0.000001)
+        if(previous!=null) t=max(t,((previous.distanceAlongMeters-cumulative[i])/segmentLength).coerceIn(0.0,1.0))
+        val px=ax+t*dx;val py=ay+t*dy
+        val distanceSquared=px*px+py*py
+        val along=cumulative[i]+segmentLength*t
+        if(distanceSquared<bestDistance-0.01 || (abs(distanceSquared-bestDistance)<=0.01 && along<bestAlong)) {
+            bestDistance=distanceSquared;bestAlong=along;bestSegment=i;bestFraction=t
+            bestPoint=(a.first+(b.first-a.first)*t) to (a.second+(b.second-a.second)*t)
+        }
+    }
+    if(previous!=null && bestAlong<previous.distanceAlongMeters) {
+        return routeProgressAtDistance(route,previous.distanceAlongMeters).copy(deviationMeters=sqrt(bestDistance))
+    }
+    return RouteProgress(bestSegment,bestFraction,bestAlong,bestPoint,sqrt(bestDistance))
+}
+
+fun routeBearingAtDistance(route:List<Pair<Double,Double>>,distanceMeters:Double,fallback:Float=0f):Float {
+    if(route.size<2) return fallback
+    return routeBearing(route,routeProgressAtDistance(route,distanceMeters).segmentIndex,fallback)
+}
+
+fun remainingRouteMeters(route:RoutePlan,progressMeters:Double):Double =
+    (routeLengthMeters(route.coordinates)-progressMeters).coerceAtLeast(0.0)
+
 object RiyadhRouter {
     private val client=OkHttpClient.Builder().connectTimeout(12,TimeUnit.SECONDS).readTimeout(25,TimeUnit.SECONDS).build()
-    suspend fun route(fromLat:Double,fromLon:Double,toLat:Double,toLon:Double,english:Boolean=false):RoutePlan=withContext(Dispatchers.IO) {
-        val url="https://router.project-osrm.org/route/v1/driving/$fromLon,$fromLat;$toLon,$toLat?overview=full&geometries=geojson&steps=true"
+    suspend fun route(fromLat:Double,fromLon:Double,toLat:Double,toLon:Double,english:Boolean=false,startBearing:Float?=null):RoutePlan=withContext(Dispatchers.IO) {
+        val bearingQuery=startBearing?.takeIf { it.isFinite() }?.let { "&bearings=${((it.toInt()%360)+360)%360},30;" } ?: ""
+        val url="https://router.project-osrm.org/route/v1/driving/$fromLon,$fromLat;$toLon,$toLat?overview=full&geometries=geojson&steps=true&alternatives=true&continue_straight=true${bearingQuery}"
         val request=Request.Builder().url(url).header("User-Agent","Hamed-AI-Delivery/0.2").build()
         client.newCall(request).execute().use { response ->
             if(!response.isSuccessful) error("تعذر حساب المسار (${response.code})")
             val root=JSONObject(response.body?.string() ?: error("استجابة مسار فارغة"))
-            val route=root.optJSONArray("routes")?.optJSONObject(0) ?: error("لم يتم العثور على مسار")
+            val alternatives=root.optJSONArray("routes") ?: error("لم يتم العثور على مسار")
+            fun containsReverseTurn(candidate:JSONObject):Boolean {
+                val candidateSteps=candidate.optJSONArray("legs")?.optJSONObject(0)?.optJSONArray("steps") ?: return false
+                for(stepIndex in 0 until candidateSteps.length()) {
+                    val maneuver=candidateSteps.optJSONObject(stepIndex)?.optJSONObject("maneuver") ?: continue
+                    if(maneuver.optString("modifier")=="uturn" || maneuver.optString("type")=="uturn") return true
+                }
+                return false
+            }
+            val route=(0 until alternatives.length()).mapNotNull { alternatives.optJSONObject(it) }
+                .firstOrNull { !containsReverseTurn(it) }
+                ?: error("لم يُعثر على بديل أمامي آمن؛ تم رفض المسار الذي يتطلب رجوعاً للخلف")
             val coords=route.getJSONObject("geometry").getJSONArray("coordinates")
             val points=ArrayList<Pair<Double,Double>>(coords.length())
             for(i in 0 until coords.length()){val c=coords.getJSONArray(i);points+=c.getDouble(1) to c.getDouble(0)}
