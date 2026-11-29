@@ -9,7 +9,7 @@ An independent Android-first driver companion. This repository is separate from 
 - The display stays awake while the app is in the foreground; the keep-screen-on flag is cleared when the app leaves the foreground.
 - Location is opt-in. The driver starts it explicitly, grants runtime permission, and can stop it manually. Updates remain active while switching app tabs and stop when the app is backgrounded.
 - Local shift timer, completed-delivery counter, and manually entered earnings are persisted on the device.
-- Driver safety and delivery workflow guidance is available offline.
+- Driver safety and delivery workflow guidance is available offline, with optional Arabic text-to-speech through the device's installed TTS engine.
 - A destination shortcut hands off to the maps/navigation app installed on the device; it does not calculate routes inside this app.
 - Independent launcher icon and application ID: `com.hamed.aidelivery`.
 
