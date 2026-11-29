@@ -4,6 +4,10 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
 import android.content.BroadcastReceiver
 import android.content.IntentFilter
 import android.content.pm.PackageManager
@@ -76,6 +80,12 @@ import org.maplibre.android.style.layers.PropertyFactory.textHaloWidth
 import org.maplibre.android.style.layers.PropertyFactory.textRotate
 import org.maplibre.android.style.layers.PropertyFactory.textRotationAlignment
 import org.maplibre.android.style.layers.PropertyFactory.textAllowOverlap
+import org.maplibre.android.style.layers.PropertyFactory.iconImage
+import org.maplibre.android.style.layers.PropertyFactory.iconRotate
+import org.maplibre.android.style.layers.PropertyFactory.iconRotationAlignment
+import org.maplibre.android.style.layers.PropertyFactory.iconAllowOverlap
+import org.maplibre.android.style.layers.PropertyFactory.iconIgnorePlacement
+import org.maplibre.android.style.layers.PropertyFactory.iconSize
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.json.JSONArray
 import org.json.JSONObject
@@ -113,8 +123,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         captureSharedIntent(intent)
-        WindowCompat.setDecorFitsSystemWindows(window,true)
-        window.statusBarColor=android.graphics.Color.rgb(6,16,43)
+        WindowCompat.setDecorFitsSystemWindows(window,false)
+        window.statusBarColor=android.graphics.Color.TRANSPARENT
         window.navigationBarColor=android.graphics.Color.rgb(6,16,43)
         MapLibre.getInstance(this)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -213,6 +223,7 @@ private fun HamedDriverApp() {
     var lastRouteAttempt by remember { mutableLongStateOf(0L) }
     var lastRerouteAt by remember { mutableLongStateOf(0L) }
     var offRouteCount by remember { mutableIntStateOf(0) }
+    var routeRequestToken by remember { mutableIntStateOf(0) }
     var spokenInstructionIndex by remember { mutableIntStateOf(-1) }
     var speechEngine by remember { mutableStateOf<TextToSpeech?>(null) }
     var offlineBusy by remember { mutableStateOf(false) }
@@ -267,11 +278,22 @@ private fun HamedDriverApp() {
         val now=System.currentTimeMillis()
         if(busy || (!force && now-lastRouteAttempt<5000L)) return
         lastRouteAttempt=now
+        routeRequestToken += 1
+        val requestToken=routeRequestToken
         target=destination;targetArrivalAt=0L;dwellSecondsLeft=300; busy=true; error=null; route=null; spokenInstructionIndex=-1
         scope.launch {
-            try { route=RiyadhRouter.route(loc.latitude,loc.longitude,destination.latitude,destination.longitude,english=!arabic);routeIndex=0;status=if(arabic) "تم حساب المسار داخل التطبيق" else "Route calculated in-app" }
-            catch(e:Exception){error=e.message ?: "تعذر حساب المسار"}
-            finally {busy=false}
+            try {
+                val calculated=RiyadhRouter.route(loc.latitude,loc.longitude,destination.latitude,destination.longitude,english=!arabic)
+                if(requestToken==routeRequestToken && target?.id==destination.id && (workActive || orderActive)) {
+                    route=calculated
+                    routeIndex=0
+                    status=if(arabic) "تم حساب المسار داخل التطبيق" else "Route calculated in-app"
+                }
+            } catch(e:Exception) {
+                if(requestToken==routeRequestToken) error=e.message ?: "تعذر حساب المسار"
+            } finally {
+                if(requestToken==routeRequestToken) busy=false
+            }
         }
     }
 
@@ -399,9 +421,9 @@ private fun HamedDriverApp() {
                 spokenInstructionIndex=next.atRouteIndex
             }
             val deviation=nearestRouteDistance(r.coordinates,loc.latitude,loc.longitude)
-            offRouteCount=if(deviation>35.0 && loc.accuracy<=35f) offRouteCount+1 else 0
+            offRouteCount=if(deviation>OffRouteRules.CONSECUTIVE_DEVIATION_METERS && loc.accuracy<=35f) offRouteCount+1 else 0
             val now=System.currentTimeMillis()
-            if((offRouteCount>=2 || (deviation>90.0 && loc.accuracy<=35f)) && !busy && now-lastRerouteAt>8000L) {
+            if(OffRouteRules.shouldReroute(deviation,loc.accuracy.toDouble(),offRouteCount,now-lastRerouteAt) && !busy) {
                 lastRerouteAt=now;offRouteCount=0;status=if(arabic) "انحراف عن المسار؛ إعادة التوجيه الآن" else "Off route — recalculating now"
                 target?.let { requestRoute(it,force=true) }
             }
@@ -448,7 +470,7 @@ private fun HamedDriverApp() {
                     }
                     Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                         if(offlineStatus.isNotBlank()) Surface(color=Deep.copy(alpha=.94f),shape=RoundedCornerShape(12.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Cyan.copy(alpha=.35f))) { Text(offlineStatus,color=if(offlineBusy)Cyan else Lime,fontSize=10.sp,modifier=Modifier.padding(horizontal=12.dp,vertical=8.dp)) }
-                        if(route!=null && target!=null) RouteCard(route!!,routeIndex,target!!,arabic,targetArrivalAt>0L,dwellSecondsLeft,onStop={route=null;target=null;spokenInstructionIndex=-1})
+                        if(route!=null && target!=null) RouteCard(route!!,routeIndex,target!!,arabic,targetArrivalAt>0L,dwellSecondsLeft,onStop={routeRequestToken+=1;busy=false;route=null;target=null;spokenInstructionIndex=-1})
                         else if(orderActive) Surface(color=Deep.copy(alpha=.96f),shape=RoundedCornerShape(18.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Lime.copy(alpha=.55f))) {
                             Column(Modifier.fillMaxWidth().padding(14.dp),verticalArrangement=Arrangement.spacedBy(5.dp)) {
                                 Text(if(arabic) "الطلب مسجل · البحث متوقف" else "Order active · hotspot search paused",color=Lime,fontSize=13.sp,fontWeight=FontWeight.Bold)
@@ -466,10 +488,11 @@ private fun HamedDriverApp() {
                         if(ContextCompat.checkSelfPermission(context,Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED || ContextCompat.checkSelfPermission(context,Manifest.permission.ACCESS_COARSE_LOCATION)==PackageManager.PERMISSION_GRANTED) DriverLocation.start(context)
                         else permission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION))
                     },
-                    onStopWork={workActive=false;orderActive=false;prefs.edit().putBoolean("work_active",false).putBoolean("order_active",false).apply();target=null;route=null;clusters=emptyList();targetArrivalAt=0L;map?.let { clearRouteSources(it) };DriverLocation.stop(context);status=if(arabic) "تم إيقاف العمل" else "Work stopped"},
-                    onOrder={orderActive=true;prefs.edit().putBoolean("order_active",true).apply();route=null;target=null;targetArrivalAt=0L;map?.let { clearRouteSources(it) };status=if(arabic) "تم تسجيل وصول الطلب؛ البحث متوقف حتى إنهاء التوصيل" else "Order received; hotspot search paused"},
-                    onDelivered={orderActive=false;prefs.edit().putBoolean("order_active",false).apply();target=null;route=null;targetArrivalAt=0L;map?.let { clearRouteSources(it) };status=if(arabic) "تم إنهاء التوصيل؛ يجري البحث عن تجمع جديد" else "Delivery complete; finding the next hotspot";recalculate()},
+                    onStopWork={routeRequestToken+=1;busy=false;workActive=false;orderActive=false;prefs.edit().putBoolean("work_active",false).putBoolean("order_active",false).apply();target=null;route=null;clusters=emptyList();targetArrivalAt=0L;map?.let { clearRouteSources(it) };DriverLocation.stop(context);status=if(arabic) "تم إيقاف العمل" else "Work stopped"},
+                    onOrder={routeRequestToken+=1;busy=false;orderActive=true;prefs.edit().putBoolean("order_active",true).apply();route=null;target=null;targetArrivalAt=0L;map?.let { clearRouteSources(it) };status=if(arabic) "تم تسجيل وصول الطلب؛ البحث متوقف حتى إنهاء التوصيل" else "Order received; hotspot search paused"},
+                    onDelivered={routeRequestToken+=1;busy=false;orderActive=false;prefs.edit().putBoolean("order_active",false).apply();target=null;route=null;targetArrivalAt=0L;map?.let { clearRouteSources(it) };status=if(arabic) "تم إنهاء التوصيل؛ يجري البحث عن تجمع جديد" else "Delivery complete; finding the next hotspot";recalculate()},
                     onManualSwitch={
+                        routeRequestToken+=1;busy=false
                         val current=target
                         if(current!=null){excludedUntil=excludedUntil+(current.id to (System.currentTimeMillis()+10*60*1000));prefs.edit().putString("excluded_until",JSONObject(excludedUntil.mapValues { e -> e.value.toString() }).toString()).apply()}
                         target=null;route=null;targetArrivalAt=0L;status=if(arabic) "تم استبعاد التجمع السابق 10 دقائق؛ جارٍ اختيار بديل" else "Previous hotspot excluded for 10 minutes; finding another";recalculate(current?.let { setOf(it.id) } ?: emptySet())
@@ -657,8 +680,36 @@ private fun comicEnglish(instruction:String):String {
     }
 }
 
+private fun createDriverArrowBitmap():Bitmap {
+    val bitmap=Bitmap.createBitmap(96,96,Bitmap.Config.ARGB_8888)
+    val canvas=Canvas(bitmap)
+    val glow=Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color=android.graphics.Color.argb(105,24,230,255)
+        setShadowLayer(16f,0f,0f,android.graphics.Color.CYAN)
+    }
+    canvas.drawCircle(48f,48f,40f,glow)
+    val arrow=Path().apply {
+        moveTo(48f,7f)
+        lineTo(79f,82f)
+        lineTo(48f,65f)
+        lineTo(17f,82f)
+        close()
+    }
+    val outline=Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color=android.graphics.Color.WHITE
+        style=Paint.Style.STROKE
+        strokeWidth=5f
+        strokeJoin=Paint.Join.ROUND
+    }
+    canvas.drawPath(arrow,outline)
+    canvas.drawPath(arrow,Paint(Paint.ANTI_ALIAS_FLAG).apply { color=android.graphics.Color.rgb(8,123,255) })
+    canvas.drawCircle(48f,48f,5f,Paint(Paint.ANTI_ALIAS_FLAG).apply { color=android.graphics.Color.CYAN })
+    return bitmap
+}
+
 private fun addMapLayers(style:Style) {
     val empty="""{"type":"FeatureCollection","features":[]}"""
+    style.addImage("hamed-driver-arrow",createDriverArrowBitmap())
     style.addSource(GeoJsonSource("hamed-user",empty))
     style.addSource(GeoJsonSource("hamed-clusters",empty))
     style.addSource(GeoJsonSource("hamed-done",empty))
@@ -669,8 +720,9 @@ private fun addMapLayers(style:Style) {
     style.addLayer(LineLayer("hamed-route-done","hamed-done").withProperties(lineColor("#18E6FF"),lineWidth(6f),lineCap("round"),lineJoin("round")))
     style.addLayer(CircleLayer("hamed-user-halo","hamed-user").withProperties(circleRadius(15f),circleColor("#18E6FF"),circleOpacity(.22f)))
     style.addLayer(SymbolLayer("hamed-user-arrow","hamed-user").withProperties(
-        textField("▲"),textSize(29f),textColor("#087BFF"),textHaloColor("#FFFFFF"),textHaloWidth(2.5f),
-        textRotate(Expression.get("bearing")),textRotationAlignment("map"),textAllowOverlap(true)
+        iconImage("hamed-driver-arrow"),iconSize(0.62f),
+        iconRotate(Expression.get("bearing")),iconRotationAlignment("map"),
+        iconAllowOverlap(true),iconIgnorePlacement(true)
     ))
 }
 
