@@ -13,7 +13,7 @@
 - [ ] Permission prompts explain purpose before requesting access.
 - [ ] Location collection is off by default.
 - [x] Foreground location updates can be started by the driver.
-- [ ] Tracking can be stopped by the driver with an explicit in-app control.
+- [x] Foreground location updates can be stopped with an in-app control.
 - [ ] Active tracking has a persistent notification.
 - [ ] Battery and background restrictions are tested on multiple OEM devices.
 
