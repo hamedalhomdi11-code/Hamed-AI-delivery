@@ -420,7 +420,7 @@ private fun HamedDriverApp() {
                             OutlinedTextField(value=search,onValueChange={search=it},modifier=Modifier.fillMaxWidth(),singleLine=true,placeholder={Text("ابحث عن حي أو مطعم أو تجمع")})
                             Text("${clusters.size} تجمع مطاعم معتمد · ${dbStats.restaurants} مطعم من قاعدة الرياض",color=Cyan,fontSize=12.sp)
                             LazyColumn(verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                                items(clusters.filter { search.isBlank() || it.places.any { p -> p.name.contains(search,true) } || it.label.contains(search,true) }.take(100),key={it.id}) { c ->
+                                items(clusters.filter { search.isBlank() || it.places.any { p -> p.name.contains(search,true) } || it.label.contains(search,true) || it.neighborhood.contains(search,true) },key={it.id}) { c ->
                                     ClusterRow(c,DriverLocation.current?.let { ClusterEngine.distance(it.latitude,it.longitude,c.latitude,c.longitude) } ?: 0.0,onClick={
                                         manualUntil=System.currentTimeMillis()+20*60*1000;target=c;targetArrivalAt=0L;showPlaces=false
                                         map?.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.newLatLngZoom(LatLng(c.latitude,c.longitude),15.0))
