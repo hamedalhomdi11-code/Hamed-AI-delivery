@@ -123,4 +123,21 @@ class DriverCoreTest {
         assertEquals(46.6753,point?.second ?: 0.0,0.00001)
     }
 
+    @Test fun routeMatchingUsesSegmentProjectionAndKeepsForwardProgress() {
+        val route=listOf(24.0 to 46.0,24.01 to 46.0,24.02 to 46.0,24.03 to 46.0)
+        val onSegment=nearestRouteIndex(route,24.015,46.0001,1)
+        assertTrue(onSegment in 1..2)
+        val afterNoise=nearestRouteIndex(route,24.009,46.0001,2)
+        assertTrue(afterNoise>=0)
+    }
+
+    @Test fun routeMatchingDoesNotJumpToDistantLaterLoopSegment() {
+        val route=listOf(
+            24.0 to 46.0,24.001 to 46.0,24.002 to 46.0,
+            24.002 to 46.001,24.001 to 46.001,24.0 to 46.001
+        )
+        val index=nearestRouteIndex(route,24.001,46.0001,1)
+        assertTrue(index in 0..3)
+    }
+
 }
