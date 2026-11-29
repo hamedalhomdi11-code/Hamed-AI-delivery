@@ -179,12 +179,12 @@ class GpsMotionFilter {
             bearing=rawBearing ?: 0f
             speed=rawSpeed ?: 0f
             lastRawLat=rawLatitude;lastRawLon=rawLongitude;lastTime=timeMillis
-            return snapshot(accuracy,raw.time)
+            return snapshot(accuracy,timeMillis)
         }
         val dt=((timeMillis-lastTime).coerceAtLeast(1L))/1000.0
         val measured=ClusterEngine.distance(lastRawLat,lastRawLon,rawLatitude,rawLongitude)
         val plausible=(maxOf(35.0,(speed.coerceAtLeast(2f)*dt*2.8)+accuracy*1.8)).coerceAtMost(180.0)
-        if(dt<4.0 && measured>plausible) return snapshot(accuracy,raw.time)
+        if(dt<4.0 && measured>plausible) return snapshot(accuracy,timeMillis)
         val derivedSpeed=(rawSpeed ?: (measured/dt.coerceAtLeast(0.2)).coerceIn(0.0,45.0).toFloat()).coerceIn(0f,45f)
         val measuredBearing=if(rawBearing!=null && derivedSpeed>1.0f) rawBearing else bearingBetweenGps(lastRawLat,lastRawLon,rawLatitude,rawLongitude)
         val weight=(0.22 + (35f-accuracy.coerceIn(5f,35f))/90f).coerceIn(0.22f,0.55f)
