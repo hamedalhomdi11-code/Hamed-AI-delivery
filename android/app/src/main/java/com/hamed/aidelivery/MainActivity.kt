@@ -416,8 +416,8 @@ private fun HamedDriverApp() {
                 Dialog(onDismissRequest={showPlaces=false}) {
                     Surface(shape=RoundedCornerShape(26.dp),color=Deep,modifier=Modifier.fillMaxWidth().heightIn(max=650.dp)) {
                         Column(Modifier.padding(18.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                            Text("مستكشف تجمعات الرياض",fontSize=20.sp,fontWeight=FontWeight.Bold,color=White)
-                            OutlinedTextField(value=search,onValueChange={search=it},modifier=Modifier.fillMaxWidth(),singleLine=true,placeholder={Text("ابحث عن حي أو مطعم أو تجمع")})
+                            Text("اختيار تجمع يدوي",fontSize=20.sp,fontWeight=FontWeight.Bold,color=White)
+                            OutlinedTextField(value=search,onValueChange={search=it},modifier=Modifier.fillMaxWidth(),singleLine=true,placeholder={Text("فلترة التجمعات المعروضة (اختياري)")})
                             Text("${clusters.size} تجمع مطاعم معتمد · ${dbStats.restaurants} مطعم من قاعدة الرياض",color=Cyan,fontSize=12.sp)
                             LazyColumn(verticalArrangement=Arrangement.spacedBy(8.dp)) {
                                 items(clusters.filter { search.isBlank() || it.places.any { p -> p.name.contains(search,true) } || it.label.contains(search,true) || it.neighborhood.contains(search,true) },key={it.id}) { c ->
