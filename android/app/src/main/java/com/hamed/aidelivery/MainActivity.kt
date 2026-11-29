@@ -9,6 +9,7 @@ import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Bundle
 import android.os.Looper
+import android.speech.tts.TextToSpeech
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -140,7 +141,19 @@ private fun HamedDriverApp() {
     val excluded=excludedUntil.filterValues { it>System.currentTimeMillis() }.keys
     var manualUntil by remember { mutableLongStateOf(0L) }
     var lastAutoSwitch by remember { mutableLongStateOf(0L) }
+    var lastRouteAttempt by remember { mutableLongStateOf(0L) }
+    var lastRerouteAt by remember { mutableLongStateOf(0L) }
+    var offRouteCount by remember { mutableIntStateOf(0) }
+    var spokenInstructionIndex by remember { mutableIntStateOf(-1) }
+    var speechEngine by remember { mutableStateOf<TextToSpeech?>(null) }
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
+
+    DisposableEffect(context) {
+        lateinit var engine:TextToSpeech
+        engine=TextToSpeech(context) { result -> if(result==TextToSpeech.SUCCESS) engine.language=Locale("ar","SA") }
+        speechEngine=engine
+        onDispose { engine.stop();engine.shutdown();speechEngine=null }
+    }
 
     fun recalculate() {
         val loc=DriverLocation.current ?: return
@@ -156,7 +169,10 @@ private fun HamedDriverApp() {
     }
     fun requestRoute(destination:RestaurantCluster) {
         val loc=DriverLocation.current ?: run { error="حدد موقعك أولاً"; return }
-        target=destination; busy=true; error=null
+        val now=System.currentTimeMillis()
+        if(busy || now-lastRouteAttempt<5000L) return
+        lastRouteAttempt=now
+        target=destination; busy=true; error=null; route=null; spokenInstructionIndex=-1
         scope.launch {
             try { route=RiyadhRouter.route(loc.latitude,loc.longitude,destination.latitude,destination.longitude);routeIndex=0;status="تم حساب المسار داخل التطبيق" }
             catch(e:Exception){error=e.message ?: "تعذر حساب المسار"}
@@ -180,6 +196,18 @@ private fun HamedDriverApp() {
             routeIndex=nearestRouteIndex(r.coordinates,loc.latitude,loc.longitude)
             map?.let { updateRouteSources(it,r,routeIndex) }
             if(followMe) map?.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.newLatLng(LatLng(loc.latitude,loc.longitude)))
+            val next=r.instructions.firstOrNull { it.atRouteIndex>=routeIndex && it.atRouteIndex>spokenInstructionIndex }
+            if(next!=null && ClusterEngine.distance(loc.latitude,loc.longitude,next.latitude,next.longitude)<260.0) {
+                speechEngine?.speak(next.text,TextToSpeech.QUEUE_ADD,null,"maneuver-${next.atRouteIndex}")
+                spokenInstructionIndex=next.atRouteIndex
+            }
+            val deviation=nearestRouteDistance(r.coordinates,loc.latitude,loc.longitude)
+            offRouteCount=if(deviation>95.0) offRouteCount+1 else 0
+            val now=System.currentTimeMillis()
+            if(offRouteCount>=2 && !busy && now-lastRerouteAt>45000L) {
+                lastRerouteAt=now;offRouteCount=0;status="ابتعدت عن المسار؛ جارٍ إعادة الحساب"
+                target?.let { requestRoute(it) }
+            }
         }
         val t=target
         if(t!=null && route==null && !busy && DriverLocation.tracking) requestRoute(t)
@@ -221,7 +249,7 @@ private fun HamedDriverApp() {
                         GlowButton("⌖","التجمعات") { showPlaces=true }
                     }
                     Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                        if(route!=null && target!=null) RouteCard(route!!,routeIndex,target!!,onStop={route=null;target=null})
+                        if(route!=null && target!=null) RouteCard(route!!,routeIndex,target!!,onStop={route=null;target=null;spokenInstructionIndex=-1})
                         TargetCard(target,clusters.size,autoMode,onNavigate={target?.let(::requestRoute)},onExclude={
                             target?.let { excludedUntil=excludedUntil+(it.id to (System.currentTimeMillis()+30*60*1000)); prefs.edit().putString("excluded_until",JSONObject(excludedUntil.mapValues { e -> e.value.toString() }).toString()).apply();target=null;route=null;recalculate() }
                         })
@@ -334,13 +362,14 @@ private fun HamedDriverApp() {
                 TextButton(onClick=onStop,contentPadding=PaddingValues(0.dp)){Text("إنهاء",color=Cyan,fontSize=11.sp)}
             }
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
-                Text("المسار الكلي: ${formatDistance(route.distanceMeters)}",color=Soft,fontSize=10.sp)
-                Text("متبقي تقريبي: ${formatDistance(route.distanceMeters*left/route.coordinates.size)}",color=Cyan,fontSize=10.sp)
-                Text(formatDuration(route.durationSeconds*left/route.coordinates.size),color=Lime,fontSize=10.sp)
+                Text("المسار: ${formatDistance(route.distanceMeters)}",color=Soft,fontSize=10.sp)
+                Text("متبقي: ${formatDistance(remainingRouteMeters(route,index))}",color=Cyan,fontSize=10.sp)
+                Text(formatDuration(route.durationSeconds*(remainingRouteMeters(route,index)/route.distanceMeters.coerceAtLeast(1.0))),color=Lime,fontSize=10.sp)
             }
             val progress=animateFloatAsState((index.toFloat()/route.coordinates.size).coerceIn(0f,1f),label="route-progress")
             LinearProgressIndicator(progress=progress.value,modifier=Modifier.fillMaxWidth().height(5.dp),color=Cyan,trackColor=White.copy(alpha=.14f))
-            Text("المسار المنجز بالتركوازي · المتبقي بالأزرق",color=Soft,fontSize=9.sp)
+            route.instructions.firstOrNull { it.atRouteIndex>=index }?.let { Text("التالي: ${it.text}",color=White,fontSize=11.sp,fontWeight=FontWeight.SemiBold) }
+            Text("المنجز بالتركوازي · المتبقي بالأزرق · إعادة توجيه عند الخروج عن المسار",color=Soft,fontSize=9.sp)
         }
     }
 }
