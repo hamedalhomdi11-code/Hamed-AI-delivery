@@ -21,7 +21,8 @@ data class RestaurantCluster(val id:String,val latitude:Double,val longitude:Dou
     val label:String get()=clusterName.ifBlank { neighborhood.ifBlank { places.firstOrNull()?.name?.let { "$it + ${count-1}" } ?: "تجمع مطاعم" } }
 }
 data class RouteInstruction(val text:String,val latitude:Double,val longitude:Double,val atRouteIndex:Int)
-data class RoutePlan(val coordinates: List<Pair<Double, Double>>,val distanceMeters: Double,val durationSeconds: Double,val instructions:List<RouteInstruction> = emptyList())
+data class RouteAlternative(val coordinates:List<Pair<Double,Double>>,val distanceMeters:Double,val durationSeconds:Double)
+data class RoutePlan(val coordinates: List<Pair<Double, Double>>,val distanceMeters: Double,val durationSeconds: Double,val instructions:List<RouteInstruction> = emptyList(),val alternatives:List<RouteAlternative> = emptyList())
 data class RouteProgress(val segmentIndex:Int,val fraction:Double,val distanceAlongMeters:Double,val point:Pair<Double,Double>,val deviationMeters:Double)
 
 data class RiyadhDatabaseStats(val totalRecords:Int,val activePlaces:Int,val restaurants:Int,val restaurantClusters:Int,val compactHotspots:Int,val districts:Int)
@@ -316,63 +317,99 @@ fun routeBearingAtDistance(route:List<Pair<Double,Double>>,distanceMeters:Double
 fun remainingRouteMeters(route:RoutePlan,progressMeters:Double):Double =
     (routeLengthMeters(route.coordinates)-progressMeters).coerceAtLeast(0.0)
 
+fun isForwardDeparture(routeBearing:Float,deviceBearing:Float):Boolean =
+    abs(((routeBearing-deviceBearing+540f)%360f)-180f)<145f
+
 object RiyadhRouter {
-    private val client=OkHttpClient.Builder().connectTimeout(12,TimeUnit.SECONDS).readTimeout(25,TimeUnit.SECONDS).build()
-    suspend fun route(fromLat:Double,fromLon:Double,toLat:Double,toLon:Double,english:Boolean=false,startBearing:Float?=null):RoutePlan=withContext(Dispatchers.IO) {
-        val bearingQuery=startBearing?.takeIf { it.isFinite() }?.let { "&bearings=${((it.toInt()%360)+360)%360},30;" } ?: ""
-        val url="https://router.project-osrm.org/route/v1/driving/$fromLon,$fromLat;$toLon,$toLat?overview=full&geometries=geojson&steps=true&alternatives=true&continue_straight=true${bearingQuery}"
-        val request=Request.Builder().url(url).header("User-Agent","Hamed-AI-Delivery/0.2").build()
-        client.newCall(request).execute().use { response ->
-            if(!response.isSuccessful) error("تعذر حساب المسار (${response.code})")
-            val root=JSONObject(response.body?.string() ?: error("استجابة مسار فارغة"))
-            val alternatives=root.optJSONArray("routes") ?: error("لم يتم العثور على مسار")
-            fun containsReverseTurn(candidate:JSONObject):Boolean {
-                val candidateSteps=candidate.optJSONArray("legs")?.optJSONObject(0)?.optJSONArray("steps") ?: return false
-                for(stepIndex in 0 until candidateSteps.length()) {
-                    val maneuver=candidateSteps.optJSONObject(stepIndex)?.optJSONObject("maneuver") ?: continue
-                    if(maneuver.optString("modifier")=="uturn" || maneuver.optString("type")=="uturn") return true
-                }
-                return false
-            }
-            val route=(0 until alternatives.length()).mapNotNull { alternatives.optJSONObject(it) }
-                .firstOrNull { !containsReverseTurn(it) }
-                ?: error("لم يُعثر على بديل أمامي آمن؛ تم رفض المسار الذي يتطلب رجوعاً للخلف")
-            val coords=route.getJSONObject("geometry").getJSONArray("coordinates")
+    private val client=OkHttpClient.Builder().connectTimeout(12,TimeUnit.SECONDS).readTimeout(25,TimeUnit.SECONDS).callTimeout(35,TimeUnit.SECONDS).build()
+
+    private data class Candidate(val coordinates:List<Pair<Double,Double>>,val distance:Double,val duration:Double,val json:JSONObject)
+
+    private fun bearingBetween(a:Pair<Double,Double>,b:Pair<Double,Double>):Float {
+        val lat1=Math.toRadians(a.first);val lat2=Math.toRadians(b.first)
+        val dLon=Math.toRadians(b.second-a.second)
+        val y=sin(dLon)*cos(lat2)
+        val x=cos(lat1)*sin(lat2)-sin(lat1)*cos(lat2)*cos(dLon)
+        return ((Math.toDegrees(atan2(y,x))+360.0)%360.0).toFloat()
+    }
+
+    private fun angleDifference(a:Float,b:Float):Float = abs(((a-b+540f)%360f)-180f)
+
+    private fun parseCandidates(root:JSONObject):List<Candidate> {
+        val routes=root.optJSONArray("routes") ?: return emptyList()
+        return (0 until routes.length()).mapNotNull { index ->
+            val item=routes.optJSONObject(index) ?: return@mapNotNull null
+            val coords=item.optJSONObject("geometry")?.optJSONArray("coordinates") ?: return@mapNotNull null
+            if(coords.length()<2) return@mapNotNull null
             val points=ArrayList<Pair<Double,Double>>(coords.length())
-            for(i in 0 until coords.length()){val c=coords.getJSONArray(i);points+=c.getDouble(1) to c.getDouble(0)}
-            val instructions=mutableListOf<RouteInstruction>()
-            val legs=route.optJSONArray("legs")
-            val steps=legs?.optJSONObject(0)?.optJSONArray("steps")
-            if(steps!=null) for(i in 0 until steps.length()) {
-                val step=steps.getJSONObject(i)
-                val maneuver=step.optJSONObject("maneuver") ?: continue
-                val location=maneuver.optJSONArray("location") ?: continue
-                val lon=location.optDouble(0); val lat=location.optDouble(1)
-                val road=step.optString("name").takeIf { it.isNotBlank() }
-                val type=maneuver.optString("type")
-                val modifier=maneuver.optString("modifier")
-                val phrase=if(english) when(type) {
-                    "depart" -> "Head out"; "arrive" -> "You have arrived"
-                    "turn" -> when(modifier) { "left","sharp left","slight left" -> "Turn left"; "right","sharp right","slight right" -> "Turn right"; "uturn" -> "Make a U-turn"; else -> "Change direction" }
-                    "roundabout","rotary" -> "Enter the roundabout"; "merge" -> "Merge onto the road"
-                    "fork" -> if(modifier.contains("left")) "Keep left at the fork" else "Keep right at the fork"
-                    "on ramp" -> "Take the ramp"; "off ramp" -> "Take the exit ramp"
-                    "end of road" -> if(modifier.contains("left")) "Turn left at the end of the road" else "Turn right at the end of the road"
-                    "new name","continue" -> "Continue straight"; else -> "Continue straight"
-                } else when(type) {
-                    "depart" -> "ابدأ السير"; "arrive" -> "وصلت إلى وجهتك"
-                    "turn" -> when(modifier) { "left","sharp left","slight left" -> "انعطف يساراً"; "right","sharp right","slight right" -> "انعطف يميناً"; "uturn" -> "استدر للخلف"; else -> "غيّر اتجاهك" }
-                    "roundabout","rotary" -> "ادخل الدوار"; "merge" -> "اندمج مع الطريق"
-                    "fork" -> if(modifier.contains("left")) "التزم بالفرع الأيسر" else "التزم بالفرع الأيمن"
-                    "on ramp" -> "اسلك المنحدر"; "off ramp" -> "اخرج من المنحدر"
-                    "end of road" -> if(modifier.contains("left")) "عند نهاية الطريق انعطف يساراً" else "عند نهاية الطريق انعطف يميناً"
-                    "new name","continue" -> "واصل السير"; else -> "واصل السير"
-                }
-                val text=if(road!=null && type!="arrive") phrase+" "+(if(english) "toward " else "باتجاه ")+road else phrase
-                instructions += RouteInstruction(text,lat,lon,nearestRouteIndex(points,lat,lon))
+            for(i in 0 until coords.length()) {
+                val point=coords.optJSONArray(i) ?: continue
+                if(point.length()<2) continue
+                val lon=point.optDouble(0,Double.NaN);val lat=point.optDouble(1,Double.NaN)
+                if(lat.isFinite() && lon.isFinite()) points+=lat to lon
             }
-            RoutePlan(points,route.optDouble("distance"),route.optDouble("duration"),instructions)
+            if(points.size<2) null else Candidate(points,item.optDouble("distance",Double.MAX_VALUE),item.optDouble("duration",Double.MAX_VALUE),item)
         }
+    }
+
+    private suspend fun fetchCandidates(fromLat:Double,fromLon:Double,toLat:Double,toLon:Double,startBearing:Float?,constrained:Boolean):List<Candidate> = withContext(Dispatchers.IO) {
+        val bearingQuery=if(constrained) startBearing?.takeIf { it.isFinite() }?.let { "&bearings=${((it.toInt()%360)+360)%360},75;" } ?: "" else ""
+        val url="https://router.project-osrm.org/route/v1/driving/$fromLon,$fromLat;$toLon,$toLat?overview=full&geometries=geojson&steps=true&alternatives=3&continue_straight=false$ bearingQuery".replace("$ ","")
+        val request=Request.Builder().url(url).header("User-Agent","Hamed-AI-Delivery/0.3").build()
+        client.newCall(request).execute().use { response ->
+            if(!response.isSuccessful) emptyList()
+            else parseCandidates(JSONObject(response.body?.string() ?: "{}"))
+        }
+    }
+
+    suspend fun route(fromLat:Double,fromLon:Double,toLat:Double,toLon:Double,english:Boolean=false,startBearing:Float?=null):RoutePlan=withContext(Dispatchers.IO) {
+        // First request respects a reliable forward heading. If that over-constrains a junction,
+        // retry without a bearing so the router can discover a different legal road approach.
+        var candidates=fetchCandidates(fromLat,fromLon,toLat,toLon,startBearing,true)
+        fun forward(items:List<Candidate>):List<Candidate> = items.filter { candidate ->
+            if(startBearing==null || candidate.coordinates.size<2) true
+            else isForwardDeparture(bearingBetween(candidate.coordinates[0],candidate.coordinates[1]),startBearing)
+        }
+        var usable=forward(candidates)
+        if(usable.isEmpty()) {
+            candidates=fetchCandidates(fromLat,fromLon,toLat,toLon,null,false)
+            usable=forward(candidates)
+        }
+        if(usable.isEmpty()) error("تعذر العثور على مسار أمامي صالح؛ حاول تحديث الموقع أو إعادة المحاولة")
+        val ranked=usable.sortedBy { it.duration }
+        val chosen=ranked.first()
+        val alternatives=ranked.drop(1).take(3).map { RouteAlternative(it.coordinates,it.distance,it.duration) }
+        val instructions=mutableListOf<RouteInstruction>()
+        val steps=chosen.json.optJSONArray("legs")?.optJSONObject(0)?.optJSONArray("steps")
+        if(steps!=null) for(i in 0 until steps.length()) {
+            val step=steps.getJSONObject(i)
+            val maneuver=step.optJSONObject("maneuver") ?: continue
+            val location=maneuver.optJSONArray("location") ?: continue
+            val lon=location.optDouble(0);val lat=location.optDouble(1)
+            val road=step.optString("name").takeIf { it.isNotBlank() }
+            val type=maneuver.optString("type")
+            val modifier=maneuver.optString("modifier")
+            val phrase=if(english) when(type) {
+                "depart" -> "Head out"; "arrive" -> "You have arrived"
+                "turn" -> when(modifier) { "left","sharp left","slight left" -> "Turn left"; "right","sharp right","slight right" -> "Turn right"; "uturn" -> "Make a U-turn"; else -> "Change direction" }
+                "roundabout","rotary" -> "Enter the roundabout"; "merge" -> "Merge onto the road"
+                "fork" -> if(modifier.contains("left")) "Keep left at the fork" else "Keep right at the fork"
+                "on ramp" -> "Take the ramp"; "off ramp" -> "Take the exit ramp"
+                "end of road" -> if(modifier.contains("left")) "Turn left at the end of the road" else "Turn right at the end of the road"
+                "new name","continue" -> "Continue straight"; else -> "Continue straight"
+            } else when(type) {
+                "depart" -> "ابدأ السير"; "arrive" -> "وصلت إلى وجهتك"
+                "turn" -> when(modifier) { "left","sharp left","slight left" -> "انعطف يساراً"; "right","sharp right","slight right" -> "انعطف يميناً"; "uturn" -> "استدر للخلف"; else -> "غيّر اتجاهك" }
+                "roundabout","rotary" -> "ادخل الدوار"; "merge" -> "اندمج مع الطريق"
+                "fork" -> if(modifier.contains("left")) "التزم بالفرع الأيسر" else "التزم بالفرع الأيمن"
+                "on ramp" -> "اسلك المنحدر"; "off ramp" -> "اخرج من المنحدر"
+                "end of road" -> if(modifier.contains("left")) "عند نهاية الطريق انعطف يساراً" else "عند نهاية الطريق انعطف يميناً"
+                "new name","continue" -> "واصل السير"; else -> "واصل السير"
+            }
+            val text=if(road!=null && type!="arrive") phrase+" "+(if(english) "toward " else "باتجاه ")+road else phrase
+            instructions += RouteInstruction(text,lat,lon,nearestRouteIndex(chosen.coordinates,lat,lon))
+        }
+        RoutePlan(chosen.coordinates,chosen.distance,chosen.duration,instructions,alternatives)
     }
 }
 
