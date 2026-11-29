@@ -182,6 +182,8 @@ private fun HamedDriverApp() {
     val context= LocalContext.current
     val scope= rememberCoroutineScope()
     val prefs= remember { context.getSharedPreferences("driver_core",Context.MODE_PRIVATE) }
+    var arabic by remember { mutableStateOf(prefs.getBoolean("arabic",true)) }
+    var voiceEnabled by remember { mutableStateOf(prefs.getBoolean("voice_enabled",true)) }
     var places by remember { mutableStateOf(DriverDatabase.all()) }
     var neighborhoods by remember { mutableStateOf(DriverDatabase.allNeighborhoods()) }
     val dbStats=remember { DriverDatabase.stats() }
@@ -239,9 +241,12 @@ private fun HamedDriverApp() {
 
     DisposableEffect(context) {
         lateinit var engine:TextToSpeech
-        engine=TextToSpeech(context) { result -> if(result==TextToSpeech.SUCCESS) engine.language=Locale("ar","SA") }
+        engine=TextToSpeech(context) { result -> if(result==TextToSpeech.SUCCESS) engine.language=if(arabic) Locale("ar","SA") else Locale.US }
         speechEngine=engine
         onDispose { engine.stop();engine.shutdown();speechEngine=null }
+    }
+    LaunchedEffect(speechEngine,arabic) {
+        speechEngine?.language=if(arabic) Locale("ar","SA") else Locale.US
     }
 
     fun recalculate(additionalExcluded:Set<String> = emptySet()) {
@@ -263,7 +268,7 @@ private fun HamedDriverApp() {
         lastRouteAttempt=now
         target=destination;targetArrivalAt=0L; busy=true; error=null; route=null; spokenInstructionIndex=-1
         scope.launch {
-            try { route=RiyadhRouter.route(loc.latitude,loc.longitude,destination.latitude,destination.longitude);routeIndex=0;status="تم حساب المسار داخل التطبيق" }
+            try { route=RiyadhRouter.route(loc.latitude,loc.longitude,destination.latitude,destination.longitude,english=!arabic);routeIndex=0;status=if(arabic) "تم حساب المسار داخل التطبيق" else "Route calculated in-app" }
             catch(e:Exception){error=e.message ?: "تعذر حساب المسار"}
             finally {busy=false}
         }
@@ -324,6 +329,18 @@ private fun HamedDriverApp() {
         else { workActive=false;prefs.edit().putBoolean("work_active",false).apply(); error="يلزم إذن الموقع لبدء العمل واكتشاف أقرب التجمعات" }
     }
 
+    LaunchedEffect(SharedIntentState.url,orderActive) {
+        val link=SharedIntentState.url
+        if(!link.isNullOrBlank() && orderActive) {
+            status=if(arabic) "استلمت رابط الوجهة؛ جارٍ تحديد موقعها" else "Destination link received; resolving location"
+            val point=runCatching { SharedDestinationResolver.resolve(link) }.getOrNull()
+            if(point!=null) {
+                val destination=RestaurantCluster("shared-"+link.hashCode().toUInt().toString(16),point.first,point.second,emptyList(),0.0,"وجهة الطلب",0.0,if(arabic) "موقع الطلب" else "Order destination")
+                target=destination;route=null;spokenInstructionIndex=-1;requestRoute(destination)
+            } else error=if(arabic) "تعذر استخراج موقع من الرابط. جرّب مشاركة رابط موقع مباشر." else "Could not read a map location from this link."
+            SharedIntentState.url=null
+        }
+    }
     LaunchedEffect(error) { if(error!=null) { kotlinx.coroutines.delay(3500); error=null } }
     LaunchedEffect(offlineStatus,offlineBusy) { if(offlineStatus.isNotBlank() && !offlineBusy) { kotlinx.coroutines.delay(4500); offlineStatus="" } }
 
@@ -341,17 +358,22 @@ private fun HamedDriverApp() {
         route?.let { r ->
             routeIndex=nearestRouteIndex(r.coordinates,loc.latitude,loc.longitude)
             map?.let { updateRouteSources(it,r,routeIndex) }
-            if(followMe) map?.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.newLatLng(LatLng(loc.latitude,loc.longitude)))
+            val heading=routeBearing(r.coordinates,routeIndex,if(loc.hasBearing()) loc.bearing else 0f)
+            if(followMe) map?.animateCamera(
+                org.maplibre.android.camera.CameraUpdateFactory.newCameraPosition(
+                    CameraPosition.Builder().target(LatLng(loc.latitude,loc.longitude)).zoom(17.4).tilt(52.0).bearing(heading.toDouble()).build()
+                ),850
+            )
             val next=r.instructions.firstOrNull { it.atRouteIndex>=routeIndex && it.atRouteIndex>spokenInstructionIndex }
             if(next!=null && ClusterEngine.distance(loc.latitude,loc.longitude,next.latitude,next.longitude)<260.0) {
-                speechEngine?.speak(next.text,TextToSpeech.QUEUE_ADD,null,"maneuver-${next.atRouteIndex}")
+                if(voiceEnabled) { val spoken=if(arabic) comicArabic(next.text) else comicEnglish(next.text); speechEngine?.speak(spoken,TextToSpeech.QUEUE_FLUSH,null,"maneuver-"+next.atRouteIndex) }
                 spokenInstructionIndex=next.atRouteIndex
             }
             val deviation=nearestRouteDistance(r.coordinates,loc.latitude,loc.longitude)
-            offRouteCount=if(deviation>95.0) offRouteCount+1 else 0
+            offRouteCount=if(deviation>45.0 && loc.accuracy<=45f) offRouteCount+1 else 0
             val now=System.currentTimeMillis()
-            if(offRouteCount>=2 && !busy && now-lastRerouteAt>45000L) {
-                lastRerouteAt=now;offRouteCount=0;status="ابتعدت عن المسار؛ جارٍ إعادة الحساب"
+            if(offRouteCount>=2 && !busy && now-lastRerouteAt>10000L) {
+                lastRerouteAt=now;offRouteCount=0;status=if(arabic) "انحراف عن المسار؛ إعادة التوجيه الآن" else "Off route — recalculating now"
                 target?.let { requestRoute(it) }
             }
         }
