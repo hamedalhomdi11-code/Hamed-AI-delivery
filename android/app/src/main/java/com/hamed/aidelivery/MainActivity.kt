@@ -381,8 +381,13 @@ private fun HamedDriverApp() {
                     Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                         if(offlineStatus.isNotBlank()) Surface(color=Deep.copy(alpha=.94f),shape=RoundedCornerShape(12.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Cyan.copy(alpha=.35f))) { Text(offlineStatus,color=if(offlineBusy)Cyan else Lime,fontSize=10.sp,modifier=Modifier.padding(horizontal=12.dp,vertical=8.dp)) }
                         if(route!=null && target!=null) RouteCard(route!!,routeIndex,target!!,onStop={route=null;target=null;spokenInstructionIndex=-1})
-                        TargetCard(target,clusters.size,autoMode,onNavigate={target?.let(::requestRoute)},onExclude={
-                            target?.let { excludedUntil=excludedUntil+(it.id to (System.currentTimeMillis()+10*60*1000)); prefs.edit().putString("excluded_until",JSONObject(excludedUntil.mapValues { e -> e.value.toString() }).toString()).apply();target=null;route=null;recalculate() }
+                        if(orderActive) Surface(color=Deep.copy(alpha=.96f),shape=RoundedCornerShape(18.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Lime.copy(alpha=.55f))) {
+                            Column(Modifier.fillMaxWidth().padding(14.dp),verticalArrangement=Arrangement.spacedBy(5.dp)) {
+                                Text("الطلب مسجل · البحث متوقف",color=Lime,fontSize=13.sp,fontWeight=FontWeight.Bold)
+                                Text("أكمل التوصيل، ثم اضغط «تم التوصيل» ليبدأ البحث عن تجمع جديد من موقعك الحالي",color=White,fontSize=11.sp)
+                            }
+                        } else TargetCard(target,clusters.size,autoMode,onNavigate={target?.let(::requestRoute)},onExclude={
+                            target?.let { excludedUntil=excludedUntil+(it.id to (System.currentTimeMillis()+10*60*1000)); prefs.edit().putString("excluded_until",JSONObject(excludedUntil.mapValues { e -> e.value.toString() }).toString()).apply();target=null;route=null;targetArrivalAt=0L;recalculate(setOf(it.id)) }
                         })
                     }
                 }
