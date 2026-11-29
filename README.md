@@ -13,7 +13,7 @@ Independent Android courier navigation and restaurant-hotspot discovery app. Thi
 - Work loop: Start work → route to recommended hotspot → arrival dwell of five minutes → automatic 15-minute exclusion and next hotspot if no order is marked → manual switch with 10-minute exclusion → order received pauses hotspot search → delivered resumes discovery at the latest GPS position.
 - Location runs in an Android foreground service with a persistent notification while tracking is active.
 - Navigation uses a heading-rotating driver arrow, tilted heading-up camera, lower-screen vehicle position to expose more road ahead, and separate completed (cyan) / remaining (blue) route lines.
-- Route deviation is measured against road segments rather than sparse route vertices. Two consecutive reliable GPS fixes more than 45 m from the route trigger recalculation, with a short cooldown.
+- Route deviation is measured against road segments rather than sparse route vertices. Two consecutive reliable GPS fixes more than 35 m from the route trigger recalculation; a single reliable fix beyond 90 m triggers immediate recovery, with an 8-second cooldown. Route progress uses local segment projection to avoid jumping between distant parts of a loop.
 - Arabic and English route maneuver text, optional speech switch, and playful non-abusive voice personality in both languages.
 - Android share intents accept shared URLs/text. While an order is active, the app attempts to resolve Riyadh coordinates from common map-link formats or a shared address, then calculates the destination route inside the app.
 - Wi-Fi-only offline map-area download with progress display.
