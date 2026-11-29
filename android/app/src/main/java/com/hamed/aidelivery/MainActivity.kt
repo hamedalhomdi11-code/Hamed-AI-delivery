@@ -358,7 +358,7 @@ private fun ShiftScreen() {
                 OutlinedTextField(
                     value = earningsText,
                     onValueChange = {
-                        earningsText = it.filter { ch -> ch.isDigit() || ch == '.' || ch == ',' }
+                        earningsText = sanitizeEarningsInput(it)
                         prefs.edit().putString("shift_earnings", earningsText).apply()
                     },
                     modifier = Modifier.fillMaxWidth(),
@@ -372,13 +372,15 @@ private fun ShiftScreen() {
     }
 }
 
-private fun formatDuration(milliseconds: Long): String {
+internal fun formatDuration(milliseconds: Long): String {
     val totalSeconds = (milliseconds / 1000L).coerceAtLeast(0L)
     val hours = totalSeconds / 3600L
     val minutes = (totalSeconds % 3600L) / 60L
     val seconds = totalSeconds % 60L
     return String.format(java.util.Locale.US, "%02d:%02d:%02d", hours, minutes, seconds)
 }
+
+internal fun sanitizeEarningsInput(value: String): String = value.filter { it.isDigit() || it == '.' || it == ',' }
 
 @Composable
 private fun AssistantScreen() {
