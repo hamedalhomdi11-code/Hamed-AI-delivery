@@ -261,10 +261,10 @@ private fun HamedDriverApp() {
             }
         }
     }
-    fun requestRoute(destination:RestaurantCluster) {
+    fun requestRoute(destination:RestaurantCluster,force:Boolean=false) {
         val loc=DriverLocation.current ?: run { error="حدد موقعك أولاً"; return }
         val now=System.currentTimeMillis()
-        if(busy || now-lastRouteAttempt<5000L) return
+        if(busy || (!force && now-lastRouteAttempt<5000L)) return
         lastRouteAttempt=now
         target=destination;targetArrivalAt=0L; busy=true; error=null; route=null; spokenInstructionIndex=-1
         scope.launch {
@@ -336,7 +336,7 @@ private fun HamedDriverApp() {
             val point=runCatching { SharedDestinationResolver.resolve(link) }.getOrNull()
             if(point!=null) {
                 val destination=RestaurantCluster("shared-"+link.hashCode().toUInt().toString(16),point.first,point.second,emptyList(),0.0,"وجهة الطلب",0.0,if(arabic) "موقع الطلب" else "Order destination")
-                target=destination;route=null;spokenInstructionIndex=-1;requestRoute(destination)
+                target=destination;route=null;spokenInstructionIndex=-1;requestRoute(destination,force=true)
             } else error=if(arabic) "تعذر استخراج موقع من الرابط. جرّب مشاركة رابط موقع مباشر." else "Could not read a map location from this link."
             SharedIntentState.url=null
         }
@@ -356,7 +356,7 @@ private fun HamedDriverApp() {
         val loc=DriverLocation.current ?: return@LaunchedEffect
         recalculate()
         route?.let { r ->
-            routeIndex=nearestRouteIndex(r.coordinates,loc.latitude,loc.longitude)
+            routeIndex=nearestRouteIndex(r.coordinates,loc.latitude,loc.longitude,routeIndex)
             map?.let { updateRouteSources(it,r,routeIndex) }
             val heading=routeBearing(r.coordinates,routeIndex,if(loc.hasBearing()) loc.bearing else 0f)
             if(followMe) map?.animateCamera(
@@ -370,11 +370,11 @@ private fun HamedDriverApp() {
                 spokenInstructionIndex=next.atRouteIndex
             }
             val deviation=nearestRouteDistance(r.coordinates,loc.latitude,loc.longitude)
-            offRouteCount=if(deviation>45.0 && loc.accuracy<=45f) offRouteCount+1 else 0
+            offRouteCount=if(deviation>35.0 && loc.accuracy<=35f) offRouteCount+1 else 0
             val now=System.currentTimeMillis()
-            if(offRouteCount>=2 && !busy && now-lastRerouteAt>10000L) {
+            if((offRouteCount>=2 || (deviation>90.0 && loc.accuracy<=35f)) && !busy && now-lastRerouteAt>8000L) {
                 lastRerouteAt=now;offRouteCount=0;status=if(arabic) "انحراف عن المسار؛ إعادة التوجيه الآن" else "Off route — recalculating now"
-                target?.let { requestRoute(it) }
+                target?.let { requestRoute(it,force=true) }
             }
         }
         val t=target
