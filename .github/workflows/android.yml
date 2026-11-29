@@ -13,6 +13,13 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      - name: Download authoritative Riyadh database
+        run: |
+          mkdir -p android/app/src/main/assets
+          base="https://github.com/hamedalhomdi11-code/Hamed-Smart-Delivery/releases/download/riyadh-db-current"
+          curl -fL --retry 8 --retry-all-errors --retry-delay 10 "$base/hamed_smart_delivery_riyadh.sqlite.gz" -o android/app/src/main/assets/hamed_smart_delivery_riyadh.sqlite.gz
+          curl -fL --retry 8 --retry-all-errors --retry-delay 10 "$base/hamed_smart_delivery_riyadh.sqlite.gz.sha256" -o android/app/src/main/assets/hamed_smart_delivery_riyadh.sqlite.gz.sha256
+          (cd android/app/src/main/assets && sha256sum -c hamed_smart_delivery_riyadh.sqlite.gz.sha256)
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
