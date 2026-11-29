@@ -22,6 +22,22 @@ jobs:
           (cd android/app/src/main/assets && printf '%s  %s\n' "$(awk '{print $1}' hamed_smart_delivery_riyadh.sqlite.gz.sha256)" hamed_smart_delivery_riyadh.sqlite.gz | sha256sum -c -)
           gzip -dc android/app/src/main/assets/hamed_smart_delivery_riyadh.sqlite.gz > android/app/src/main/assets/hamed_smart_delivery_riyadh.sqlite
           rm android/app/src/main/assets/hamed_smart_delivery_riyadh.sqlite.gz
+          python - <<'PY'
+          import sqlite3
+          db = "android/app/src/main/assets/hamed_smart_delivery_riyadh.sqlite"
+          con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+          assert con.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+          expected = (54766, 7778, 488, 77388)
+          places = con.execute("SELECT COUNT(*) FROM places WHERE is_active=1").fetchone()[0]
+          restaurants = con.execute("SELECT COUNT(*) FROM places WHERE is_active=1 AND category='restaurant'").fetchone()[0]
+          hotspots = con.execute("SELECT COUNT(*) FROM food_density_clusters_v3 WHERE category='restaurant'").fetchone()[0]
+          tables = [r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")]
+          total = sum(con.execute(f'SELECT COUNT(*) FROM "{t}"').fetchone()[0] for t in tables)
+          actual = (places, restaurants, hotspots, total)
+          assert actual == expected, (actual, expected)
+          print({"sqlite_integrity":"ok","active_places":places,"restaurants":restaurants,"restaurant_hotspots":hotspots,"total_table_rows":total})
+          con.close()
+          PY
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
