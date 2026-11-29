@@ -470,7 +470,7 @@ private fun HamedDriverApp() {
                     }
                     Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                         if(offlineStatus.isNotBlank()) Surface(color=Deep.copy(alpha=.94f),shape=RoundedCornerShape(12.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Cyan.copy(alpha=.35f))) { Text(offlineStatus,color=if(offlineBusy)Cyan else Lime,fontSize=10.sp,modifier=Modifier.padding(horizontal=12.dp,vertical=8.dp)) }
-                        if(route!=null && target!=null) RouteCard(route!!,routeIndex,target!!,arabic,targetArrivalAt>0L,dwellSecondsLeft,onStop={routeRequestToken+=1;busy=false;route=null;target=null;spokenInstructionIndex=-1})
+                        if(route!=null && target!=null) RouteCard(route!!,routeIndex,target!!,arabic,targetArrivalAt>0L,dwellSecondsLeft)
                         else if(orderActive) Surface(color=Deep.copy(alpha=.96f),shape=RoundedCornerShape(18.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Lime.copy(alpha=.55f))) {
                             Column(Modifier.fillMaxWidth().padding(14.dp),verticalArrangement=Arrangement.spacedBy(5.dp)) {
                                 Text(if(arabic) "الطلب مسجل · البحث متوقف" else "Order active · hotspot search paused",color=Lime,fontSize=13.sp,fontWeight=FontWeight.Bold)
@@ -603,24 +603,48 @@ private fun comicEnglish(instruction:String):String {
     }
 }
 
-@Composable private fun RouteCard(route:RoutePlan,index:Int,target:RestaurantCluster,arabic:Boolean,waiting:Boolean,waitSeconds:Int,onStop:()->Unit) {
-    val left=(route.coordinates.size-index).coerceAtLeast(1)
-    Surface(color=Color(0xEE06132E),shape=RoundedCornerShape(18.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Cyan.copy(alpha=.65f))) {
-        Column(Modifier.fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(7.dp)) {
+@Composable private fun RouteCard(route:RoutePlan,index:Int,target:RestaurantCluster,arabic:Boolean,waiting:Boolean,waitSeconds:Int) {
+    val remaining=remainingRouteMeters(route,index)
+    val total=route.distanceMeters.coerceAtLeast(1.0)
+    val progress=animateFloatAsState((1.0-remaining/total).toFloat().coerceIn(0f,1f),label="route-progress")
+    val etaSeconds=route.durationSeconds*(remaining/total)
+    Surface(
+        color=Color(0xEE06132E),
+        shape=RoundedCornerShape(15.dp),
+        border=androidx.compose.foundation.BorderStroke(1.dp,Cyan.copy(alpha=.55f)),
+        shadowElevation=7.dp
+    ) {
+        Column(Modifier.fillMaxWidth().padding(horizontal=10.dp,vertical=8.dp),verticalArrangement=Arrangement.spacedBy(5.dp)) {
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
-                Text(if(arabic) "ملاحة حية إلى ${target.label}" else "Navigating to ${target.label}",color=White,fontWeight=FontWeight.Bold,fontSize=12.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
-                TextButton(onClick=onStop,contentPadding=PaddingValues(0.dp)){Text(if(arabic) "إنهاء" else "End",color=Cyan,fontSize=11.sp)}
+                Column {
+                    Text(if(arabic) "المسار" else "ROUTE",color=Soft,fontSize=9.sp,fontWeight=FontWeight.Bold)
+                    Text(formatDistance(total),color=White,fontSize=12.sp,fontWeight=FontWeight.Bold)
+                }
+                Column(horizontalAlignment=Alignment.CenterHorizontally) {
+                    Text(if(arabic) "المتبقي" else "LEFT",color=Soft,fontSize=9.sp,fontWeight=FontWeight.Bold)
+                    Text(formatDistance(remaining),color=Cyan,fontSize=12.sp,fontWeight=FontWeight.Bold)
+                }
+                Column(horizontalAlignment=Alignment.End) {
+                    Text(if(arabic) "الوقت" else "ETA",color=Soft,fontSize=9.sp,fontWeight=FontWeight.Bold)
+                    Text(formatDuration(etaSeconds),color=Lime,fontSize=12.sp,fontWeight=FontWeight.Bold)
+                }
             }
-            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
-                Text(if(arabic) "المسار: ${formatDistance(route.distanceMeters)}" else "Route: ${formatDistance(route.distanceMeters)}",color=Soft,fontSize=10.sp)
-                Text(if(arabic) "متبقي: ${formatDistance(remainingRouteMeters(route,index))}" else "Left: ${formatDistance(remainingRouteMeters(route,index))}",color=Cyan,fontSize=10.sp)
-                Text(formatDuration(route.durationSeconds*(remainingRouteMeters(route,index)/route.distanceMeters.coerceAtLeast(1.0))),color=Lime,fontSize=10.sp)
-            }
-            val progress=animateFloatAsState((index.toFloat()/route.coordinates.size).coerceIn(0f,1f),label="route-progress")
-            LinearProgressIndicator(progress=progress.value,modifier=Modifier.fillMaxWidth().height(5.dp),color=Cyan,trackColor=White.copy(alpha=.14f))
-            route.instructions.firstOrNull { it.atRouteIndex>=index }?.let { Text((if(arabic) "التالي: " else "Next: ")+it.text,color=White,fontSize=11.sp,fontWeight=FontWeight.SemiBold) }
-            if(waiting) Text((if(arabic) "انتظار التجمع: " else "Hotspot wait: ")+String.format(Locale.US,"%02d:%02d",waitSeconds/60,waitSeconds%60),color=Lime,fontSize=12.sp,fontWeight=FontWeight.Bold)
-            Text(if(arabic) "المنجز بالتركوازي · المتبقي بالأزرق · إعادة توجيه عند الخروج عن المسار" else "Completed in cyan · remaining in blue · automatic rerouting",color=Soft,fontSize=9.sp)
+            LinearProgressIndicator(
+                progress=progress.value,
+                modifier=Modifier.fillMaxWidth().height(5.dp),
+                color=Cyan,
+                trackColor=White.copy(alpha=.14f)
+            )
+            val next=route.instructions.firstOrNull { it.atRouteIndex>=index }
+            if(next!=null) Text(
+                (if(arabic) "التالي: " else "Next: ")+next.text,
+                color=White,fontSize=10.sp,fontWeight=FontWeight.Medium,
+                maxLines=1,overflow=TextOverflow.Ellipsis
+            )
+            if(waiting) Text(
+                (if(arabic) "انتظار التجمع " else "Hotspot wait ")+String.format(Locale.US,"%02d:%02d",waitSeconds/60,waitSeconds%60),
+                color=Lime,fontSize=10.sp,fontWeight=FontWeight.Bold
+            )
         }
     }
 }
@@ -631,35 +655,65 @@ private fun comicEnglish(instruction:String):String {
     onManualSwitch:()->Unit,onAuto:(Boolean)->Unit,onDatabaseInfo:()->Unit,
     arabic:Boolean,voiceEnabled:Boolean,onLanguage:(Boolean)->Unit,onVoice:(Boolean)->Unit
 ) {
-    Column(Modifier.fillMaxWidth().background(Night).padding(horizontal=9.dp,vertical=4.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+    var expanded by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().background(Night).padding(horizontal=8.dp,vertical=5.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-            Button(onClick=if(workActive) onStopWork else onStartWork,modifier=Modifier.weight(1.1f),colors=ButtonDefaults.buttonColors(containerColor=if(workActive) Color(0xFFFF647C) else Lime,contentColor=Night),shape=RoundedCornerShape(12.dp),contentPadding=PaddingValues(horizontal=3.dp,vertical=6.dp)) {
-                Text(if(arabic) { if(workActive) "إيقاف العمل" else "بدء العمل" } else { if(workActive) "Stop work" else "Start work" },fontSize=11.sp,fontWeight=FontWeight.Bold,maxLines=1)
+            Button(
+                onClick=if(workActive) onStopWork else onStartWork,
+                modifier=Modifier.weight(1.1f),
+                colors=ButtonDefaults.buttonColors(containerColor=if(workActive) Color(0xFFFF647C) else Lime,contentColor=Night),
+                shape=RoundedCornerShape(11.dp),
+                contentPadding=PaddingValues(horizontal=2.dp,vertical=7.dp)
+            ) {
+                Text(if(arabic) { if(workActive) "إيقاف العمل" else "بدء العمل" } else { if(workActive) "Stop work" else "Start work" },fontSize=10.sp,fontWeight=FontWeight.Bold,maxLines=1)
             }
-            Button(onClick=onOrder,enabled=workActive && !orderActive,modifier=Modifier.weight(1f),colors=ButtonDefaults.buttonColors(containerColor=Blue,contentColor=White,disabledContainerColor=Deep),shape=RoundedCornerShape(12.dp),contentPadding=PaddingValues(horizontal=3.dp,vertical=9.dp)) {
+            Button(
+                onClick=onOrder,enabled=workActive && !orderActive,
+                modifier=Modifier.weight(1f),
+                colors=ButtonDefaults.buttonColors(containerColor=Blue,contentColor=White,disabledContainerColor=Deep),
+                shape=RoundedCornerShape(11.dp),
+                contentPadding=PaddingValues(horizontal=2.dp,vertical=7.dp)
+            ) {
                 Text(if(arabic) { if(orderActive) "تم تسجيل الطلب" else "وصلني طلب" } else { if(orderActive) "Order received" else "Got an order" },fontSize=10.sp,maxLines=1)
             }
-            Button(onClick=onDelivered,enabled=orderActive,modifier=Modifier.weight(1f),colors=ButtonDefaults.buttonColors(containerColor=Lime,contentColor=Night,disabledContainerColor=Deep),shape=RoundedCornerShape(12.dp),contentPadding=PaddingValues(horizontal=3.dp,vertical=9.dp)) {
+            Button(
+                onClick=onDelivered,enabled=orderActive,
+                modifier=Modifier.weight(1f),
+                colors=ButtonDefaults.buttonColors(containerColor=Lime,contentColor=Night,disabledContainerColor=Deep),
+                shape=RoundedCornerShape(11.dp),
+                contentPadding=PaddingValues(horizontal=2.dp,vertical=7.dp)
+            ) {
                 Text(if(arabic) "تم التوصيل" else "Delivered",fontSize=10.sp,maxLines=1)
             }
         }
-        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp),verticalAlignment=Alignment.CenterVertically) {
-            OutlinedButton(onClick=onManualSwitch,enabled=workActive && !orderActive && !busy,modifier=Modifier.weight(1.1f),shape=RoundedCornerShape(11.dp),contentPadding=PaddingValues(horizontal=3.dp,vertical=6.dp)) { Text(if(arabic) "تبديل التجمع" else "Switch hotspot",fontSize=10.sp,maxLines=1) }
-            Surface(color=Deep,shape=RoundedCornerShape(11.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Blue.copy(alpha=.45f))) {
-                Row(Modifier.padding(horizontal=5.dp,vertical=3.dp),verticalAlignment=Alignment.CenterVertically) {
-                    Text(if(arabic) "تلقائي" else "Auto",fontSize=9.sp,color=White)
-                    Switch(checked=auto,onCheckedChange=onAuto,modifier=Modifier.height(28.dp).width(42.dp))
-                }
-            }
-            OutlinedButton(onClick=onDatabaseInfo,modifier=Modifier.weight(1f),shape=RoundedCornerShape(11.dp),contentPadding=PaddingValues(horizontal=3.dp,vertical=6.dp)) { Text(if(arabic) "قاعدة الرياض" else "Riyadh DB",fontSize=10.sp,maxLines=1) }
-        }
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
-            Row(verticalAlignment=Alignment.CenterVertically) {
-                Text(if(arabic) "التوجيه الصوتي" else "Voice guidance",color=Soft,fontSize=10.sp)
-                Switch(checked=voiceEnabled,onCheckedChange=onVoice,modifier=Modifier.height(30.dp))
+            TextButton(onClick={expanded=!expanded},contentPadding=PaddingValues(horizontal=5.dp,vertical=0.dp)) {
+                Text(if(arabic) { if(expanded) "إخفاء الخيارات" else "خيارات إضافية" } else { if(expanded) "Hide options" else "More options" },color=Soft,fontSize=10.sp)
             }
-            OutlinedButton(onClick={onLanguage(!arabic)},shape=RoundedCornerShape(10.dp),contentPadding=PaddingValues(horizontal=14.dp,vertical=4.dp)) {
-                Text(if(arabic) "English" else "العربية",color=Cyan,fontSize=11.sp)
+            Row(verticalAlignment=Alignment.CenterVertically) {
+                Text(if(arabic) "الصوت" else "Voice",color=Soft,fontSize=10.sp)
+                Switch(checked=voiceEnabled,onCheckedChange=onVoice,modifier=Modifier.height(28.dp).width(42.dp))
+            }
+            OutlinedButton(onClick={onLanguage(!arabic)},shape=RoundedCornerShape(9.dp),contentPadding=PaddingValues(horizontal=10.dp,vertical=3.dp)) {
+                Text(if(arabic) "English" else "العربية",color=Cyan,fontSize=10.sp)
+            }
+        }
+        AnimatedVisibility(visible=expanded) {
+            Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp),verticalAlignment=Alignment.CenterVertically) {
+                    OutlinedButton(onClick=onManualSwitch,enabled=workActive && !orderActive && !busy,modifier=Modifier.weight(1.1f),shape=RoundedCornerShape(9.dp),contentPadding=PaddingValues(horizontal=3.dp,vertical=4.dp)) {
+                        Text(if(arabic) "تبديل التجمع" else "Switch hotspot",fontSize=9.sp,maxLines=1)
+                    }
+                    Surface(color=Deep,shape=RoundedCornerShape(9.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Blue.copy(alpha=.45f))) {
+                        Row(Modifier.padding(horizontal=5.dp,vertical=1.dp),verticalAlignment=Alignment.CenterVertically) {
+                            Text(if(arabic) "تلقائي" else "Auto",fontSize=9.sp,color=White)
+                            Switch(checked=auto,onCheckedChange=onAuto,modifier=Modifier.height(26.dp).width(40.dp))
+                        }
+                    }
+                    OutlinedButton(onClick=onDatabaseInfo,modifier=Modifier.weight(1f),shape=RoundedCornerShape(9.dp),contentPadding=PaddingValues(horizontal=3.dp,vertical=4.dp)) {
+                        Text(if(arabic) "قاعدة الرياض" else "Riyadh DB",fontSize=9.sp,maxLines=1)
+                    }
+                }
             }
         }
     }
