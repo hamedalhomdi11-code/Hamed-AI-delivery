@@ -75,7 +75,7 @@ class DriverCoreTest {
 
     @Test fun automaticAndManualExclusionsUseDifferentDurations() {
         val now=10_000L
-        assertEquals(now+15*60*1000L,CourierRules.exclusionUntil(now,false))
+        assertEquals(now+5*60*1000L,CourierRules.exclusionUntil(now,false))
         assertEquals(now+10*60*1000L,CourierRules.exclusionUntil(now,true))
     }
 
