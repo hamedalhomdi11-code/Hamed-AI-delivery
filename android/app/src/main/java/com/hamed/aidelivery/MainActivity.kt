@@ -280,6 +280,9 @@ private fun HamedDriverApp() {
         else error="يلزم إذن الموقع لعرض موقعك واكتشاف أقرب التجمعات"
     }
 
+    LaunchedEffect(error) { if(error!=null) { kotlinx.coroutines.delay(3500); error=null } }
+    LaunchedEffect(offlineStatus,offlineBusy) { if(offlineStatus.isNotBlank() && !offlineBusy) { kotlinx.coroutines.delay(4500); offlineStatus="" } }
+
     LaunchedEffect(Unit) {
         if(places.isEmpty()) status="تعذر تحميل قاعدة الرياض المدمجة"
         else recalculate()
@@ -331,7 +334,7 @@ private fun HamedDriverApp() {
                     LaunchedEffect(mapView) {
                         mapView.getMapAsync { m ->
                             map=m
-                            m.setStyle(Style.Builder().fromUri("https://tiles.openfreemap.org/styles/dark")) { style ->
+                            m.setStyle(Style.Builder().fromUri(if(java.time.LocalTime.now().hour in 6..17) "https://tiles.openfreemap.org/styles/liberty" else "https://tiles.openfreemap.org/styles/dark")) { style ->
                                 addMapLayers(style)
                                 val loc=DriverLocation.current
                                 if(loc!=null) m.moveCamera(org.maplibre.android.camera.CameraUpdateFactory.newLatLngZoom(LatLng(loc.latitude,loc.longitude),13.2))
@@ -360,7 +363,7 @@ private fun HamedDriverApp() {
                         if(offlineStatus.isNotBlank()) Surface(color=Deep.copy(alpha=.94f),shape=RoundedCornerShape(12.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Cyan.copy(alpha=.35f))) { Text(offlineStatus,color=if(offlineBusy)Cyan else Lime,fontSize=10.sp,modifier=Modifier.padding(horizontal=12.dp,vertical=8.dp)) }
                         if(route!=null && target!=null) RouteCard(route!!,routeIndex,target!!,onStop={route=null;target=null;spokenInstructionIndex=-1})
                         TargetCard(target,clusters.size,autoMode,onNavigate={target?.let(::requestRoute)},onExclude={
-                            target?.let { excludedUntil=excludedUntil+(it.id to (System.currentTimeMillis()+30*60*1000)); prefs.edit().putString("excluded_until",JSONObject(excludedUntil.mapValues { e -> e.value.toString() }).toString()).apply();target=null;route=null;recalculate() }
+                            target?.let { excludedUntil=excludedUntil+(it.id to (System.currentTimeMillis()+10*60*1000)); prefs.edit().putString("excluded_until",JSONObject(excludedUntil.mapValues { e -> e.value.toString() }).toString()).apply();target=null;route=null;recalculate() }
                         })
                     }
                 }
@@ -371,6 +374,7 @@ private fun HamedDriverApp() {
                         if(ContextCompat.checkSelfPermission(context,Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED || ContextCompat.checkSelfPermission(context,Manifest.permission.ACCESS_COARSE_LOCATION)==PackageManager.PERMISSION_GRANTED) DriverLocation.start(context)
                         else permission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION))
                     },
+                    onStopWork={workActive=false;orderActive=false;target=null;route=null;targetArrivalAt=0L;DriverLocation.stop(context);status="تم إيقاف العمل"},
                     onOrder={orderActive=true;route=null;targetArrivalAt=0L;status="تم تسجيل وصول الطلب؛ البحث متوقف حتى إنهاء التوصيل"},
                     onDelivered={orderActive=false;target=null;route=null;targetArrivalAt=0L;status="تم إنهاء التوصيل؛ يجري البحث عن تجمع جديد";recalculate()},
                     onManualSwitch={
@@ -381,7 +385,7 @@ private fun HamedDriverApp() {
                     onAuto={autoMode=it;prefs.edit().putBoolean("auto_mode",it).apply();if(it){manualUntil=0L;recalculate()}},
                     onDatabaseInfo={ status="قاعدة الرياض مثبتة: ${dbStats.totalRecords} سجل · ${dbStats.activePlaces} موقع · ${dbStats.restaurants} مطعم · ${dbStats.compactHotspots} تجمع" }
                 )
-                Text("الخرائط: OpenFreeMap · البيانات: © OpenStreetMap contributors · ODbL",color=Soft.copy(alpha=.7f),fontSize=9.sp,modifier=Modifier.fillMaxWidth().padding(bottom=4.dp),textAlign=androidx.compose.ui.text.style.TextAlign.Center)
+                Text("الخرائط: OpenFreeMap · قاعدة الرياض الأصلية: Overture + OpenStreetMap",color=Soft.copy(alpha=.7f),fontSize=9.sp,modifier=Modifier.fillMaxWidth().padding(bottom=4.dp),textAlign=androidx.compose.ui.text.style.TextAlign.Center)
             }
             if(error!=null) Surface(color=Color(0xFF7D243B),shape=RoundedCornerShape(14.dp),modifier=Modifier.align(Alignment.TopCenter).padding(12.dp)) { Text(error!!,color=White,fontSize=11.sp,modifier=Modifier.padding(12.dp)) }
             AnimatedVisibility(visible=showPlaces,modifier=Modifier.fillMaxSize()) {
@@ -390,7 +394,7 @@ private fun HamedDriverApp() {
                         Column(Modifier.padding(18.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                             Text("مستكشف تجمعات الرياض",fontSize=20.sp,fontWeight=FontWeight.Bold,color=White)
                             OutlinedTextField(value=search,onValueChange={search=it},modifier=Modifier.fillMaxWidth(),singleLine=true,placeholder={Text("ابحث عن حي أو مطعم أو تجمع")})
-                            Text("${clusters.size} تجمع مكتشف · ${places.size} موقع مطعم محفوظ",color=Cyan,fontSize=12.sp)
+                            Text("${clusters.size} تجمع مطاعم معتمد · ${dbStats.restaurants} مطعم من قاعدة الرياض",color=Cyan,fontSize=12.sp)
                             LazyColumn(verticalArrangement=Arrangement.spacedBy(8.dp)) {
                                 items(clusters.filter { search.isBlank() || it.places.any { p -> p.name.contains(search,true) } || it.label.contains(search,true) }.take(100),key={it.id}) { c ->
                                     ClusterRow(c,DriverLocation.current?.let { ClusterEngine.distance(it.latitude,it.longitude,c.latitude,c.longitude) } ?: 0.0,onClick={
@@ -483,19 +487,32 @@ private fun HamedDriverApp() {
     }
 }
 
-@Composable private fun BottomControls(tracking:Boolean,auto:Boolean,busy:Boolean,onLocation:()->Unit,onAuto:(Boolean)->Unit,onRefresh:()->Unit) {
-    Row(Modifier.fillMaxWidth().background(Night).padding(horizontal=10.dp,vertical=8.dp),horizontalArrangement=Arrangement.spacedBy(7.dp),verticalAlignment=Alignment.CenterVertically) {
-        Button(onClick=onLocation,modifier=Modifier.weight(1.1f),colors=ButtonDefaults.buttonColors(containerColor=if(tracking)Lime else Blue,contentColor=Night),shape=RoundedCornerShape(13.dp),contentPadding=PaddingValues(horizontal=6.dp,vertical=11.dp)) {
-            Text(if(tracking)"إيقاف التتبع" else "تحديد موقعي",fontSize=11.sp,fontWeight=FontWeight.Bold)
-        }
-        Surface(color=Deep,shape=RoundedCornerShape(13.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Blue.copy(alpha=.45f))) {
-            Row(Modifier.padding(horizontal=7.dp,vertical=7.dp),verticalAlignment=Alignment.CenterVertically) {
-                Text("ذكي",fontSize=10.sp,color=White)
-                Switch(checked=auto,onCheckedChange=onAuto,modifier=Modifier.height(30.dp).width(44.dp))
+@Composable private fun BottomControls(
+    tracking:Boolean,auto:Boolean,busy:Boolean,workActive:Boolean,orderActive:Boolean,
+    onStartWork:()->Unit,onStopWork:()->Unit,onOrder:()->Unit,onDelivered:()->Unit,
+    onManualSwitch:()->Unit,onAuto:(Boolean)->Unit,onDatabaseInfo:()->Unit
+) {
+    Column(Modifier.fillMaxWidth().background(Night).padding(horizontal=9.dp,vertical=7.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+            Button(onClick=if(workActive) onStopWork else onStartWork,modifier=Modifier.weight(1.1f),colors=ButtonDefaults.buttonColors(containerColor=if(workActive) Color(0xFFFF647C) else Lime,contentColor=Night),shape=RoundedCornerShape(12.dp),contentPadding=PaddingValues(horizontal=3.dp,vertical=9.dp)) {
+                Text(if(workActive)"إيقاف العمل" else "بدء العمل",fontSize=11.sp,fontWeight=FontWeight.Bold,maxLines=1)
+            }
+            Button(onClick=onOrder,enabled=workActive && !orderActive,modifier=Modifier.weight(1f),colors=ButtonDefaults.buttonColors(containerColor=Blue,contentColor=White,disabledContainerColor=Deep),shape=RoundedCornerShape(12.dp),contentPadding=PaddingValues(horizontal=3.dp,vertical=9.dp)) {
+                Text(if(orderActive)"تم تسجيل الطلب" else "وصلني طلب",fontSize=10.sp,maxLines=1)
+            }
+            Button(onClick=onDelivered,enabled=orderActive,modifier=Modifier.weight(1f),colors=ButtonDefaults.buttonColors(containerColor=Lime,contentColor=Night,disabledContainerColor=Deep),shape=RoundedCornerShape(12.dp),contentPadding=PaddingValues(horizontal=3.dp,vertical=9.dp)) {
+                Text("تم التوصيل",fontSize=10.sp,maxLines=1)
             }
         }
-        OutlinedButton(onClick=onRefresh,enabled=!busy,modifier=Modifier.weight(1f),shape=RoundedCornerShape(13.dp),contentPadding=PaddingValues(horizontal=4.dp,vertical=11.dp)) {
-            if(busy) CircularProgressIndicator(Modifier.size(14.dp),strokeWidth=2.dp) else Text("تحديث الرياض",fontSize=10.sp)
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp),verticalAlignment=Alignment.CenterVertically) {
+            OutlinedButton(onClick=onManualSwitch,enabled=workActive && !orderActive && !busy,modifier=Modifier.weight(1.1f),shape=RoundedCornerShape(11.dp),contentPadding=PaddingValues(horizontal=3.dp,vertical=6.dp)) { Text("تبديل التجمع",fontSize=10.sp,maxLines=1) }
+            Surface(color=Deep,shape=RoundedCornerShape(11.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Blue.copy(alpha=.45f))) {
+                Row(Modifier.padding(horizontal=5.dp,vertical=3.dp),verticalAlignment=Alignment.CenterVertically) {
+                    Text("تلقائي",fontSize=9.sp,color=White)
+                    Switch(checked=auto,onCheckedChange=onAuto,modifier=Modifier.height(28.dp).width(42.dp))
+                }
+            }
+            OutlinedButton(onClick=onDatabaseInfo,modifier=Modifier.weight(1f),shape=RoundedCornerShape(11.dp),contentPadding=PaddingValues(horizontal=3.dp,vertical=6.dp)) { Text("قاعدة الرياض",fontSize=10.sp,maxLines=1) }
         }
     }
 }
