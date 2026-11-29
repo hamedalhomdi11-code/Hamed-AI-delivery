@@ -196,7 +196,7 @@ private fun HamedDriverApp() {
                     LaunchedEffect(mapView) {
                         mapView.getMapAsync { m ->
                             map=m
-                            m.setStyle(Style.Builder().fromUri("https://tiles.openfreemap.org/styles/liberty")) { style ->
+                            m.setStyle(Style.Builder().fromUri("https://tiles.openfreemap.org/styles/dark")) { style ->
                                 addMapLayers(style)
                                 val loc=DriverLocation.current
                                 if(loc!=null) m.moveCamera(org.maplibre.android.camera.CameraUpdateFactory.newLatLngZoom(LatLng(loc.latitude,loc.longitude),13.2))
