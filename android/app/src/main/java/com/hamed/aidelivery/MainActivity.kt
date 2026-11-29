@@ -215,9 +215,9 @@ private fun HamedDriverApp() {
         onDispose { engine.stop();engine.shutdown();speechEngine=null }
     }
 
-    fun recalculate() {
+    fun recalculate(additionalExcluded:Set<String> = emptySet()) {
         val loc=DriverLocation.current ?: return
-        clusters=DriverDatabase.restaurantClusters(loc.latitude,loc.longitude,excluded)
+        clusters=DriverDatabase.restaurantClusters(loc.latitude,loc.longitude,excluded+additionalExcluded)
         val now=System.currentTimeMillis()
         if(workActive && !orderActive && autoMode && now>manualUntil) {
             val best=clusters.firstOrNull()
@@ -292,7 +292,7 @@ private fun HamedDriverApp() {
 
     val permission= rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
         if(grants[Manifest.permission.ACCESS_FINE_LOCATION]==true || grants[Manifest.permission.ACCESS_COARSE_LOCATION]==true) DriverLocation.start(context)
-        else error="يلزم إذن الموقع لعرض موقعك واكتشاف أقرب التجمعات"
+        else { workActive=false; error="يلزم إذن الموقع لبدء العمل واكتشاف أقرب التجمعات" }
     }
 
     LaunchedEffect(error) { if(error!=null) { kotlinx.coroutines.delay(3500); error=null } }
@@ -335,7 +335,7 @@ private fun HamedDriverApp() {
                 if(now-targetArrivalAt>=5*60*1000L) {
                     excludedUntil=excludedUntil+(t.id to (now+15*60*1000))
                     prefs.edit().putString("excluded_until",JSONObject(excludedUntil.mapValues { e -> e.value.toString() }).toString()).apply()
-                    target=null;route=null;targetArrivalAt=0L;status="انتهت خمس دقائق دون طلب؛ استُبعد التجمع 15 دقيقة ويجري اختيار التالي";recalculate()
+                    target=null;route=null;targetArrivalAt=0L;status="انتهت خمس دقائق دون طلب؛ استُبعد التجمع 15 دقيقة ويجري اختيار التالي";recalculate(setOf(t.id))
                 }
             } else if(distanceToTarget>220.0) targetArrivalAt=0L
         }
@@ -399,7 +399,7 @@ private fun HamedDriverApp() {
                     onManualSwitch={
                         val current=target
                         if(current!=null){excludedUntil=excludedUntil+(current.id to (System.currentTimeMillis()+10*60*1000));prefs.edit().putString("excluded_until",JSONObject(excludedUntil.mapValues { e -> e.value.toString() }).toString()).apply()}
-                        target=null;route=null;targetArrivalAt=0L;manualUntil=0L;status="تم استبعاد التجمع السابق 10 دقائق؛ جارٍ اختيار بديل";recalculate()
+                        target=null;route=null;targetArrivalAt=0L;manualUntil=0L;status="تم استبعاد التجمع السابق 10 دقائق؛ جارٍ اختيار بديل";recalculate(current?.let { setOf(it.id) } ?: emptySet())
                     },
                     onAuto={autoMode=it;prefs.edit().putBoolean("auto_mode",it).apply();if(it){manualUntil=0L;recalculate()}},
                     onDatabaseInfo={ status="قاعدة الرياض مثبتة: ${dbStats.totalRecords} سجل · ${dbStats.activePlaces} موقع · ${dbStats.restaurants} مطعم · ${dbStats.compactHotspots} تجمع" }
@@ -421,7 +421,7 @@ private fun HamedDriverApp() {
                                         map?.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.newLatLngZoom(LatLng(c.latitude,c.longitude),15.0))
                                         if(DriverLocation.current!=null) requestRoute(c)
                                     },onExclude={
-                                        excludedUntil=excludedUntil+(c.id to (System.currentTimeMillis()+30*60*1000));prefs.edit().putString("excluded_until",JSONObject(excludedUntil.mapValues { e -> e.value.toString() }).toString()).apply();recalculate()
+                                        excludedUntil=excludedUntil+(c.id to (System.currentTimeMillis()+30*60*1000));prefs.edit().putString("excluded_until",JSONObject(excludedUntil.mapValues { e -> e.value.toString() }).toString()).apply();recalculate(setOf(c.id))
                                     })
                                 }
                             }
