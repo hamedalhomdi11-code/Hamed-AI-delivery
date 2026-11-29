@@ -158,6 +158,59 @@ object RiyadhFoodSource {
     }
 }
 
+data class FilteredGpsFix(val latitude:Double,val longitude:Double,val bearing:Float,val speed:Float,val accuracy:Float,val timeMillis:Long)
+
+/** Rejects implausible GPS jumps, predicts short motion, and smoothly corrects toward each accepted fix. */
+class GpsMotionFilter {
+    private var initialized=false
+    private var latitude=0.0
+    private var longitude=0.0
+    private var bearing=0f
+    private var speed=0f
+    private var lastTime=0L
+    private var lastRawLat=0.0
+    private var lastRawLon=0.0
+
+    @Synchronized fun update(raw:android.location.Location):FilteredGpsFix? {
+        if(!raw.latitude.isFinite() || !raw.longitude.isFinite() || raw.latitude !in -90.0..90.0 || raw.longitude !in -180.0..180.0) return null
+        val accuracy=if(raw.hasAccuracy()) raw.accuracy else 50f
+        if(accuracy>100f) return if(initialized) snapshot(accuracy,raw.time) else null
+        if(!initialized) {
+            initialized=true;latitude=raw.latitude;longitude=raw.longitude
+            bearing=if(raw.hasBearing()) raw.bearing else 0f
+            speed=if(raw.hasSpeed()) raw.speed else 0f
+            lastRawLat=raw.latitude;lastRawLon=raw.longitude;lastTime=raw.time
+            return snapshot(accuracy,raw.time)
+        }
+        val dt=((raw.time-lastTime).coerceAtLeast(1L))/1000.0
+        val measured=ClusterEngine.distance(lastRawLat,lastRawLon,raw.latitude,raw.longitude)
+        val plausible=(maxOf(35.0,(speed.coerceAtLeast(2f)*dt*2.8)+accuracy*1.8)).coerceAtMost(180.0)
+        if(dt<4.0 && measured>plausible) return snapshot(accuracy,raw.time)
+        val derivedSpeed=(measured/dt.coerceAtLeast(0.2)).coerceIn(0.0,45.0).toFloat()
+        val measuredBearing=if(raw.hasBearing() && raw.hasSpeed() && raw.speed>1.0f) raw.bearing else bearingBetweenGps(lastRawLat,lastRawLon,raw.latitude,raw.longitude)
+        val weight=(0.22 + (35f-accuracy.coerceIn(5f,35f))/90f).coerceIn(0.22f,0.55f)
+        val predicted=if(dt<=1.2 && speed>0.8f) projectGps(latitude,longitude,bearing,speed*dt.coerceAtMost(1.2)) else latitude to longitude
+        latitude=predicted.first+(raw.latitude-predicted.first)*weight
+        longitude=predicted.second+(raw.longitude-predicted.second)*weight
+        val headingDelta=((measuredBearing-bearing+540f)%360f)-180f
+        bearing=(bearing+headingDelta*0.28f+360f)%360f
+        speed=(speed*0.55f+derivedSpeed*0.45f).coerceIn(0f,45f)
+        lastRawLat=raw.latitude;lastRawLon=raw.longitude;lastTime=raw.time
+        return snapshot(accuracy,raw.time)
+    }
+    private fun snapshot(accuracy:Float,time:Long)=FilteredGpsFix(latitude,longitude,bearing,speed,accuracy,time)
+    private fun bearingBetweenGps(aLat:Double,aLon:Double,bLat:Double,bLon:Double):Float {
+        val p1=Math.toRadians(aLat);val p2=Math.toRadians(bLat);val dl=Math.toRadians(bLon-aLon)
+        return ((Math.toDegrees(atan2(sin(dl)*cos(p2),cos(p1)*sin(p2)-sin(p1)*cos(p2)*cos(dl)))+360.0)%360.0).toFloat()
+    }
+    private fun projectGps(lat:Double,lon:Double,heading:Float,distance:Double):Pair<Double,Double> {
+        val r=6371000.0;val br=Math.toRadians(heading.toDouble());val p=Math.toRadians(lat)
+        val p2=asin(sin(p)*cos(distance/r)+cos(p)*sin(distance/r)*cos(br))
+        val l2=Math.toRadians(lon)+atan2(sin(br)*sin(distance/r)*cos(p),cos(distance/r)-sin(p)*sin(p2))
+        return Math.toDegrees(p2) to Math.toDegrees(l2)
+    }
+}
+
 object OffRouteRules {
     const val CONSECUTIVE_DEVIATION_METERS=28.0
     const val IMMEDIATE_DEVIATION_METERS=65.0
