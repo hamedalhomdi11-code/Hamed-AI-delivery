@@ -187,7 +187,7 @@ class GpsMotionFilter {
         if(dt<4.0 && measured>plausible) return snapshot(accuracy,timeMillis)
         val derivedSpeed=(rawSpeed ?: (measured/dt.coerceAtLeast(0.2)).coerceIn(0.0,45.0).toFloat()).coerceIn(0f,45f)
         val measuredBearing=if(rawBearing!=null && derivedSpeed>1.0f) rawBearing else bearingBetweenGps(lastRawLat,lastRawLon,rawLatitude,rawLongitude)
-        val weight=(0.22 + (35f-accuracy.coerceIn(5f,35f))/90f).coerceIn(0.22f,0.55f)
+        val weight=(0.22 + ((35f-accuracy.coerceIn(5f,35f))/90f).toDouble()).coerceIn(0.22,0.55)
         val predicted=if(dt<=1.2 && speed>0.8f) projectGps(latitude,longitude,bearing,speed*dt.coerceAtMost(1.2)) else latitude to longitude
         latitude=predicted.first+(rawLatitude-predicted.first)*weight
         longitude=predicted.second+(rawLongitude-predicted.second)*weight
