@@ -73,8 +73,7 @@ object DriverDatabase {
     fun restaurantClusters(originLat:Double,originLon:Double,excluded:Set<String>):List<RestaurantCluster> {
         return cachedClusters.asSequence().filter { it.id !in excluded }.map { cluster ->
             val distance=ClusterEngine.distance(originLat,originLon,cluster.latitude,cluster.longitude)
-            val compactness=1.0/(1.0+(cluster.radiusMeters/180.0).coerceAtLeast(0.0))
-            val score=(cluster.count.toDouble()*100.0*compactness)/(1.0+distance/1800.0)
+            val score=CourierRules.hotspotScore(cluster.count,cluster.radiusMeters,distance)
             cluster.copy(score=score)
         }.sortedByDescending { it.score }.toList()
     }
@@ -165,6 +164,12 @@ object CourierRules {
         !orderActive && arrivalAt>0L && now-arrivalAt>=WAIT_WITHOUT_ORDER_MS
     fun exclusionUntil(now:Long,manual:Boolean):Long =
         now+if(manual) MANUAL_EXCLUSION_MS else AUTOMATIC_EXCLUSION_MS
+    fun hotspotScore(count:Int,radiusMeters:Double,distanceMeters:Double):Double {
+        if(count<=0) return 0.0
+        val density=ln(count.toDouble()+1.0)
+        val compactness=1.0/(1.0+(radiusMeters/300.0).coerceAtLeast(0.0))
+        return density*compactness*1000.0/(distanceMeters.coerceAtLeast(0.0)+500.0)
+    }
 }
 
 object ClusterEngine {
