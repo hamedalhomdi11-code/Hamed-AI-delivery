@@ -74,7 +74,7 @@ object RiyadhFoodSource {
                 val lat = if (item.has("lat")) item.optDouble("lat") else center?.optDouble("lat") ?: continue
                 val lon = if (item.has("lon")) item.optDouble("lon") else center?.optDouble("lon") ?: continue
                 if (!lat.isFinite() || !lon.isFinite()) continue
-                val name = tags.optString("name").ifBlank { tags.optString("name:ar").ifBlank { tags.optString("cuisine").ifBlank { "مطعم بدون اسم" } } }
+                val name = tags.optString("name:ar").ifBlank { tags.optString("name").ifBlank { tags.optString("cuisine").ifBlank { "مطعم بدون اسم" } } }
                 result += FoodPlace("${item.optString("type")}/${item.optLong("id")}",name,lat,lon,tags.optString("amenity","restaurant"))
             }
             result.distinctBy { it.id }.also { DriverDatabase.replace(it) }
@@ -83,26 +83,52 @@ object RiyadhFoodSource {
 }
 
 object ClusterEngine {
-    fun build(places: List<FoodPlace>,originLat: Double,originLon: Double,excluded: Set<String>): List<RestaurantCluster> {
-        val remaining = places.toMutableSet()
-        val clusters = mutableListOf<RestaurantCluster>()
-        while (remaining.isNotEmpty()) {
-            val seed = remaining.first()
-            val nearby = remaining.filter { distance(seed.latitude,seed.longitude,it.latitude,it.longitude) <= 350.0 }
-            remaining.removeAll(nearby.toSet())
-            if (nearby.size < 2) continue
-            val lat = nearby.map { it.latitude }.average()
-            val lon = nearby.map { it.longitude }.average()
-            val id = nearby.map { it.id }.sorted().joinToString("|").hashCode().toUInt().toString(16)
-            if (id in excluded) continue
-            val meters = distance(originLat,originLon,lat,lon)
-            val score = nearby.size.toDouble() * 100.0 / (1.0 + meters / 1000.0)
-            clusters += RestaurantCluster(id,lat,lon,nearby,score)
+    // Spatial grid + union-find avoids an O(n²) all-pairs scan on the full Riyadh dataset.
+    fun build(places:List<FoodPlace>,originLat:Double,originLon:Double,excluded:Set<String>):List<RestaurantCluster> {
+        if(places.isEmpty()) return emptyList()
+        val parent=IntArray(places.size){it}
+        val rank=IntArray(places.size)
+        fun root(value:Int):Int {
+            var x=value
+            while(parent[x]!=x) { parent[x]=parent[parent[x]];x=parent[x] }
+            return x
         }
-        return clusters.sortedByDescending { it.score }
+        fun join(a:Int,b:Int) {
+            var ra=root(a);var rb=root(b)
+            if(ra==rb) return
+            if(rank[ra]<rank[rb]) { val t=ra;ra=rb;rb=t }
+            parent[rb]=ra
+            if(rank[ra]==rank[rb]) rank[ra]++
+        }
+        val cellLat=0.00315
+        val cellLon=0.00345
+        val grid=HashMap<Pair<Int,Int>,MutableList<Int>>()
+        places.forEachIndexed { i,p ->
+            val gx=floor(p.latitude/cellLat).toInt()
+            val gy=floor(p.longitude/cellLon).toInt()
+            for(dx in -2..2) for(dy in -2..2) {
+                grid[gx+dx to gy+dy]?.forEach { j ->
+                    val q=places[j]
+                    if(distance(p.latitude,p.longitude,q.latitude,q.longitude)<=350.0) join(i,j)
+                }
+            }
+            grid.getOrPut(gx to gy){mutableListOf()}.add(i)
+        }
+        val groups=LinkedHashMap<Int,MutableList<FoodPlace>>()
+        places.forEachIndexed { i,p -> groups.getOrPut(root(i)){mutableListOf()}.add(p) }
+        return groups.values.asSequence().filter { it.size>=2 }.mapNotNull { nearby ->
+            val lat=nearby.map { it.latitude }.average()
+            val lon=nearby.map { it.longitude }.average()
+            val id=nearby.map { it.id }.sorted().joinToString("|").hashCode().toUInt().toString(16)
+            if(id in excluded) null else {
+                val meters=distance(originLat,originLon,lat,lon)
+                val score=nearby.size.toDouble()*100.0/(1.0+meters/1000.0)
+                RestaurantCluster(id,lat,lon,nearby,score)
+            }
+        }.sortedByDescending { it.score }.toList()
     }
-    fun distance(aLat: Double,aLon: Double,bLat: Double,bLon: Double): Double {
-        val r=6371000.0; val dLat=Math.toRadians(bLat-aLat); val dLon=Math.toRadians(bLon-aLon)
+    fun distance(aLat:Double,aLon:Double,bLat:Double,bLon:Double):Double {
+        val r=6371000.0;val dLat=Math.toRadians(bLat-aLat);val dLon=Math.toRadians(bLon-aLon)
         val x=sin(dLat/2).pow(2)+cos(Math.toRadians(aLat))*cos(Math.toRadians(bLat))*sin(dLon/2).pow(2)
         return 2*r*asin(sqrt(x.coerceIn(0.0,1.0)))
     }
