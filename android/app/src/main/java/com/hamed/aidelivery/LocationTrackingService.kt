@@ -101,7 +101,7 @@ class LocationTrackingService : Service() {
             override fun onStatusChanged(provider: String?, status: Int, extras: android.os.Bundle?) {}
         }
         try {
-            manager.requestLocationUpdates(provider, 1500L, 2f, callback, Looper.getMainLooper())
+            manager.requestLocationUpdates(provider, 700L, 0.5f, callback, Looper.getMainLooper())
             locationManager = manager
             listener = callback
             manager.getLastKnownLocation(provider)?.let { callback.onLocationChanged(it) }
