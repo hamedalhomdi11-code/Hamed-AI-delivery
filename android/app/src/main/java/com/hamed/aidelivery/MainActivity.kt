@@ -101,7 +101,10 @@ private object DriverLocation {
             latitude=lat;longitude=lon;accuracy=prefs.getFloat("accuracy",50f)
             time=prefs.getLong("time",System.currentTimeMillis())
         }
-        message=if(tracking) "تتبع الموقع يعمل في الخلفية" else "اضغط تحديد موقعي لبدء التتبع"
+        val wasTracking=tracking
+        tracking=false
+        message=if(wasTracking) "إعادة تشغيل خدمة تتبع الموقع..." else "اضغط تحديد موقعي لبدء التتبع"
+        if(wasTracking) start(context)
     }
 
     fun start(context:Context) {
