@@ -154,6 +154,7 @@ private fun HamedDriverApp() {
     val excluded=excludedUntil.filterValues { it>System.currentTimeMillis() }.keys
     var manualUntil by remember { mutableLongStateOf(0L) }
     var lastAutoSwitch by remember { mutableLongStateOf(0L) }
+    var targetArrivalAt by remember { mutableLongStateOf(0L) }
     var lastRouteAttempt by remember { mutableLongStateOf(0L) }
     var lastRerouteAt by remember { mutableLongStateOf(0L) }
     var offRouteCount by remember { mutableIntStateOf(0) }
@@ -208,7 +209,7 @@ private fun HamedDriverApp() {
         val now=System.currentTimeMillis()
         if(busy || now-lastRouteAttempt<5000L) return
         lastRouteAttempt=now
-        target=destination; busy=true; error=null; route=null; spokenInstructionIndex=-1
+        target=destination;targetArrivalAt=0L; busy=true; error=null; route=null; spokenInstructionIndex=-1
         scope.launch {
             try { route=RiyadhRouter.route(loc.latitude,loc.longitude,destination.latitude,destination.longitude);routeIndex=0;status="تم حساب المسار داخل التطبيق" }
             catch(e:Exception){error=e.message ?: "تعذر حساب المسار"}
@@ -296,6 +297,18 @@ private fun HamedDriverApp() {
             }
         }
         val t=target
+        if(t!=null && autoMode && System.currentTimeMillis()>manualUntil) {
+            val distanceToTarget=ClusterEngine.distance(loc.latitude,loc.longitude,t.latitude,t.longitude)
+            val now=System.currentTimeMillis()
+            if(distanceToTarget<120.0) {
+                if(targetArrivalAt==0L) { targetArrivalAt=now;status="وصلت إلى التجمع؛ يبدأ احتساب وقت الانتظار" }
+                if(now-targetArrivalAt>=5*60*1000L) {
+                    excludedUntil=excludedUntil+(t.id to (now+30*60*1000))
+                    prefs.edit().putString("excluded_until",JSONObject(excludedUntil.mapValues { e -> e.value.toString() }).toString()).apply()
+                    target=null;route=null;targetArrivalAt=0L;status="انتهت مهلة التجمع؛ جارٍ اختيار التجمع التالي";recalculate()
+                }
+            } else if(distanceToTarget>220.0) targetArrivalAt=0L
+        }
         if(t!=null && route==null && !busy && DriverLocation.tracking) requestRoute(t)
     }
 
@@ -373,7 +386,7 @@ private fun HamedDriverApp() {
                             LazyColumn(verticalArrangement=Arrangement.spacedBy(8.dp)) {
                                 items(clusters.filter { search.isBlank() || it.places.any { p -> p.name.contains(search,true) } || it.label.contains(search,true) }.take(100),key={it.id}) { c ->
                                     ClusterRow(c,DriverLocation.current?.let { ClusterEngine.distance(it.latitude,it.longitude,c.latitude,c.longitude) } ?: 0.0,onClick={
-                                        manualUntil=System.currentTimeMillis()+20*60*1000;target=c;showPlaces=false
+                                        manualUntil=System.currentTimeMillis()+20*60*1000;target=c;targetArrivalAt=0L;showPlaces=false
                                         map?.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.newLatLngZoom(LatLng(c.latitude,c.longitude),15.0))
                                         if(DriverLocation.current!=null) requestRoute(c)
                                     },onExclude={
