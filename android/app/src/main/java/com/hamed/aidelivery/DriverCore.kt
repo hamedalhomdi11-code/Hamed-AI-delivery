@@ -25,14 +25,15 @@ data class RiyadhDatabaseStats(val totalRecords:Int,val activePlaces:Int,val res
 private data class RiyadhClusterMeta(val latitude:Double,val longitude:Double,val radius:Double,val district:String,val name:String)
 
 object DriverDatabase {
-    private const val DB_ASSET="hamed_smart_delivery_riyadh.sqlite.gz"
+    private const val DB_ASSET="hamed_smart_delivery_riyadh.sqlite"
+    private const val HASH_ASSET="hamed_smart_delivery_riyadh.sqlite.gz.sha256"
     private const val DB_FILE="hamed_riyadh_authoritative.sqlite"
     @Volatile private var master:SQLiteDatabase?=null
     @Volatile private var stats=RiyadhDatabaseStats(0,0,0,0,0,0)
 
     @Synchronized fun init(context:Context) {
         if(master!=null) return
-        val assetSha=runCatching { context.assets.open("$DB_ASSET.sha256").bufferedReader().use { it.readText().trim().substringBefore(" ") } }.getOrDefault("")
+        val assetSha=runCatching { context.assets.open(HASH_ASSET).bufferedReader().use { it.readText().trim().substringBefore(" ") } }.getOrDefault("")
         val prefs=context.getSharedPreferences("riyadh_master_database",Context.MODE_PRIVATE)
         val file=context.getDatabasePath(DB_FILE)
         val installedSha=prefs.getString("sha256","")
@@ -40,9 +41,7 @@ object DriverDatabase {
             file.parentFile?.mkdirs()
             val temp=java.io.File(file.parentFile,"$DB_FILE.tmp")
             context.assets.open(DB_ASSET).use { input ->
-                java.util.zip.GZIPInputStream(input).use { gzip ->
-                    java.io.FileOutputStream(temp).use { output -> gzip.copyTo(output,1024*1024);output.fd.sync() }
-                }
+                java.io.FileOutputStream(temp).use { output -> input.copyTo(output,1024*1024);output.fd.sync() }
             }
             if(file.exists()) file.delete()
             if(!temp.renameTo(file)) error("تعذر تثبيت قاعدة الرياض المحلية")
