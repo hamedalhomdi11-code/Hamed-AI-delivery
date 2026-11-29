@@ -202,6 +202,7 @@ private fun HamedDriverApp() {
     var workActive by remember { mutableStateOf(prefs.getBoolean("work_active",false)) }
     var orderActive by remember { mutableStateOf(prefs.getBoolean("order_active",false)) }
     var externalNavigationActive by remember { mutableStateOf(false) }
+    var pendingExternalDestination by remember { mutableStateOf<RestaurantCluster?>(null) }
     var clusters by remember { mutableStateOf(emptyList<RestaurantCluster>()) }
     var target by remember { mutableStateOf<RestaurantCluster?>(null) }
     var route by remember { mutableStateOf<RoutePlan?>(null) }
@@ -239,7 +240,7 @@ private fun HamedDriverApp() {
     val gpsFix=DriverLocation.current
     // The arrow and route-colour split share one animated distance along the same polyline.
     val animatedRouteDistance=androidx.compose.runtime.key(routeGeneration) {
-        animateFloatAsState(targetValue=routeProgressMeters,animationSpec=tween(700),label="forward-route-progress").value
+        animateFloatAsState(targetValue=routeProgressMeters,animationSpec=tween(1050),label="forward-route-progress").value
     }
     val displayedRoutePoint=remember(routeGeneration,animatedRouteDistance) {
         route?.let { routeProgressAtDistance(it.coordinates,animatedRouteDistance.toDouble()).point }
@@ -253,7 +254,7 @@ private fun HamedDriverApp() {
         headingTarget += delta
     }
     // Rotation starts only when the animated arrow enters the next segment.
-    val smoothHeading by animateFloatAsState(targetValue=headingTarget,animationSpec=tween(1100),label="smooth-driver-heading")
+    val smoothHeading by animateFloatAsState(targetValue=headingTarget,animationSpec=tween(2300),label="smooth-driver-heading")
 
 
     DisposableEffect(context) {
@@ -392,7 +393,7 @@ private fun HamedDriverApp() {
             val point=runCatching { SharedDestinationResolver.resolve(link) }.getOrNull()
             if(point!=null) {
                 val destination=RestaurantCluster("shared-"+link.hashCode().toUInt().toString(16),point.first,point.second,emptyList(),0.0,"وجهة الطلب",0.0,if(arabic) "موقع الطلب" else "Order destination")
-                externalNavigationActive=true;target=destination;route=null;spokenInstructionIndex=-1;requestRoute(destination,force=true)
+                pendingExternalDestination=destination;externalNavigationActive=false;target=null;route=null;followMe=false;spokenInstructionIndex=-1;status=if(arabic) "تم تحديد وجهة الرابط؛ اضغط ابدأ الملاحة للانطلاق" else "Destination resolved; press Start navigation"
             } else error=if(arabic) "تعذر استخراج موقع من الرابط. جرّب مشاركة رابط موقع مباشر." else "Could not read a map location from this link."
             SharedIntentState.url=null
         }
@@ -464,6 +465,15 @@ private fun HamedDriverApp() {
         }
         target?.let { active -> if((workActive && !orderActive || externalNavigationActive) && route==null && !busy && DriverLocation.tracking) requestRoute(active) }
     }
+    DisposableEffect(map) {
+        val activeMap=map
+        val gestureListener=MapLibreMap.OnCameraMoveStartedListener { reason ->
+            if(reason==MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) followMe=false
+        }
+        activeMap?.addOnCameraMoveStartedListener(gestureListener)
+        onDispose { activeMap?.removeOnCameraMoveStartedListener(gestureListener) }
+    }
+
     LaunchedEffect(smoothLatitude,smoothLongitude,smoothHeading,followMe,map) {
         if(followMe && smoothLatitude!=0f && smoothLongitude!=0f) {
             map?.let { m ->
@@ -512,12 +522,40 @@ private fun HamedDriverApp() {
                             else if(ContextCompat.checkSelfPermission(context,Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED || ContextCompat.checkSelfPermission(context,Manifest.permission.ACCESS_COARSE_LOCATION)==PackageManager.PERMISSION_GRANTED) DriverLocation.start(context)
                             else permission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION))
                         }
+                        if(route!=null && !followMe) GlowButton("◎",if(arabic) "إعادة التوسيط" else "Resume navigation") {
+                            val loc=DriverLocation.current
+                            if(loc!=null) {
+                                followMe=true
+                                map?.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.newCameraPosition(
+                                    CameraPosition.Builder().target(LatLng(smoothLatitude.toDouble(),smoothLongitude.toDouble()))
+                                        .zoom(17.4).tilt(52.0).bearing(smoothHeading.toDouble()).build()
+                                ),1200)
+                            }
+                        }
                         if(!orderActive) GlowButton("⌖",if(arabic) "التجمعات" else "Hotspots") { showPlaces=true }
                         GlowButton("↓",if(arabic) "حفظ المنطقة" else "Save area") { downloadOfflineArea() }
                     }
                     Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                         if(offlineStatus.isNotBlank()) Surface(color=Deep.copy(alpha=.94f),shape=RoundedCornerShape(12.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Cyan.copy(alpha=.35f))) { Text(offlineStatus,color=if(offlineBusy)Cyan else Lime,fontSize=10.sp,modifier=Modifier.padding(horizontal=12.dp,vertical=8.dp)) }
-                        if(route!=null && target!=null && (workActive || orderActive || externalNavigationActive)) RouteCard(route!!,routeIndex,animatedRouteDistance.toDouble(),target!!,arabic,targetArrivalAt>0L,dwellSecondsLeft)
+                        if(pendingExternalDestination!=null) Surface(color=Deep.copy(alpha=.97f),shape=RoundedCornerShape(18.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Cyan.copy(alpha=.7f)),shadowElevation=12.dp) {
+                            Column(Modifier.fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(7.dp)) {
+                                Text(if(arabic) "وجهة مستلمة من رابط مشاركة" else "Shared destination received",color=Cyan,fontSize=11.sp,fontWeight=FontWeight.Bold)
+                                Text(if(arabic) "تم تحديد الموقع. ابدأ الملاحة لعرض المسار وتتبع الحركة." else "Location resolved. Start navigation to view the route and follow your movement.",color=White,fontSize=12.sp)
+                                Button(onClick={
+                                    val destination=pendingExternalDestination
+                                    if(destination!=null) {
+                                        pendingExternalDestination=null
+                                        target=destination
+                                        externalNavigationActive=true
+                                        followMe=true
+                                        requestRoute(destination,force=true)
+                                    }
+                                },modifier=Modifier.fillMaxWidth(),colors=ButtonDefaults.buttonColors(containerColor=Blue,contentColor=White),shape=RoundedCornerShape(13.dp)) {
+                                    Text(if(arabic) "ابدأ الملاحة" else "Start navigation")
+                                }
+                            }
+                        }
+                        else if(route!=null && target!=null && (workActive || orderActive || externalNavigationActive)) RouteCard(route!!,routeIndex,animatedRouteDistance.toDouble(),target!!,arabic,targetArrivalAt>0L,dwellSecondsLeft)
                         else if(orderActive) Surface(color=Deep.copy(alpha=.92f),shape=RoundedCornerShape(13.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Lime.copy(alpha=.45f))) {
                             Text(if(arabic) "الطلب مسجل · شارك رابط العميل من هنقرستيشن" else "Order active · share the customer link from HungerStation",color=White,fontSize=10.sp,modifier=Modifier.padding(horizontal=10.dp,vertical=8.dp),maxLines=1,overflow=TextOverflow.Ellipsis)
                         }
