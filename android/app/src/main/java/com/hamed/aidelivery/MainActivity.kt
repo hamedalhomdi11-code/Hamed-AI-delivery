@@ -474,7 +474,7 @@ private fun HamedDriverApp() {
                             Text(if(arabic) "${clusters.size} تجمع مطاعم معتمد · ${dbStats.restaurants} مطعم من قاعدة الرياض" else "${clusters.size} mapped hotspots · ${dbStats.restaurants} Riyadh restaurants",color=Cyan,fontSize=12.sp)
                             LazyColumn(verticalArrangement=Arrangement.spacedBy(8.dp)) {
                                 items(clusters.filter { search.isBlank() || it.places.any { p -> p.name.contains(search,true) } || it.label.contains(search,true) || it.neighborhood.contains(search,true) },key={it.id}) { c ->
-                                    ClusterRow(c,DriverLocation.current?.let { ClusterEngine.distance(it.latitude,it.longitude,c.latitude,c.longitude) } ?: 0.0,onClick={
+                                    ClusterRow(c,DriverLocation.current?.let { ClusterEngine.distance(it.latitude,it.longitude,c.latitude,c.longitude) } ?: 0.0,arabic,onClick={
                                         target=c;targetArrivalAt=0L;showPlaces=false
                                         map?.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.newLatLngZoom(LatLng(c.latitude,c.longitude),15.0))
                                         if(DriverLocation.current!=null) requestRoute(c)
@@ -625,7 +625,7 @@ private fun comicEnglish(instruction:String):String {
     }
 }
 
-@Composable private fun ClusterRow(c:RestaurantCluster,distance:Double,onClick:()->Unit,onExclude:()->Unit) {
+@Composable private fun ClusterRow(c:RestaurantCluster,distance:Double,arabic:Boolean,onClick:()->Unit,onExclude:()->Unit) {
     Surface(color=Night,shape=RoundedCornerShape(14.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Blue.copy(alpha=.35f))) {
         Row(Modifier.fillMaxWidth().padding(10.dp),verticalAlignment=Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -634,8 +634,8 @@ private fun comicEnglish(instruction:String):String {
                 val cuisines=c.places.map { it.cuisine }.filter { it.isNotBlank() }.distinct().take(2).joinToString(" · ")
                 if(cuisines.isNotBlank()) Text(cuisines,color=Cyan.copy(alpha=.8f),fontSize=9.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
             }
-            TextButton(onClick=onClick){Text(if(true) "اختر" else "Select",color=Cyan)}
-            TextButton(onClick=onExclude){Text("استبعاد",color=Soft,fontSize=10.sp)}
+            TextButton(onClick=onClick){Text(if(arabic) "اختر" else "Select",color=Cyan)}
+            TextButton(onClick=onExclude){Text(if(arabic) "استبعاد" else "Exclude",color=Soft,fontSize=10.sp)}
         }
     }
 }
