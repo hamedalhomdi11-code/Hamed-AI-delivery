@@ -17,7 +17,8 @@ data class RestaurantCluster(val id: String,val latitude: Double,val longitude: 
     val count: Int get() = places.size
     val label: String get() = places.firstOrNull()?.name?.let { "$it + ${count - 1}" } ?: "تجمع مطاعم"
 }
-data class RoutePlan(val coordinates: List<Pair<Double, Double>>,val distanceMeters: Double,val durationSeconds: Double)
+data class RouteInstruction(val text:String,val latitude:Double,val longitude:Double,val atRouteIndex:Int)
+data class RoutePlan(val coordinates: List<Pair<Double, Double>>,val distanceMeters: Double,val durationSeconds: Double,val instructions:List<RouteInstruction> = emptyList())
 
 object DriverDatabase {
     private const val DB_NAME = "hamed_riyadh_places.db"
@@ -119,10 +120,39 @@ object RiyadhRouter {
             val coords=route.getJSONObject("geometry").getJSONArray("coordinates")
             val points=ArrayList<Pair<Double,Double>>(coords.length())
             for(i in 0 until coords.length()){val c=coords.getJSONArray(i);points+=c.getDouble(1) to c.getDouble(0)}
-            RoutePlan(points,route.optDouble("distance"),route.optDouble("duration"))
+            val instructions=mutableListOf<RouteInstruction>()
+            val legs=route.optJSONArray("legs")
+            val steps=legs?.optJSONObject(0)?.optJSONArray("steps")
+            if(steps!=null) for(i in 0 until steps.length()) {
+                val step=steps.getJSONObject(i)
+                val maneuver=step.optJSONObject("maneuver") ?: continue
+                val location=maneuver.optJSONArray("location") ?: continue
+                val lon=location.optDouble(0); val lat=location.optDouble(1)
+                val road=step.optString("name").takeIf { it.isNotBlank() }
+                val type=maneuver.optString("type")
+                val modifier=maneuver.optString("modifier")
+                val phrase=when(type) {
+                    "depart" -> "ابدأ السير"
+                    "arrive" -> "وصلت إلى وجهتك"
+                    "turn" -> when(modifier) { "left","sharp left","slight left" -> "انعطف يساراً"; "right","sharp right","slight right" -> "انعطف يميناً"; "uturn" -> "استدر للخلف"; else -> "غيّر اتجاهك" }
+                    "roundabout","rotary" -> "ادخل الدوار"
+                    "merge" -> "اندمج مع الطريق"
+                    "fork" -> if(modifier.contains("left")) "التزم بالفرع الأيسر" else "التزم بالفرع الأيمن"
+                    "on ramp" -> "اسلك المنحدر"
+                    "off ramp" -> "اخرج من المنحدر"
+                    "end of road" -> if(modifier.contains("left")) "عند نهاية الطريق انعطف يساراً" else "عند نهاية الطريق انعطف يميناً"
+                    "new name","continue" -> "واصل السير"
+                    else -> "واصل السير"
+                }
+                val text=if(road!=null && type!="arrive") "$phrase باتجاه $road" else phrase
+                instructions += RouteInstruction(text,lat,lon,nearestRouteIndex(points,lat,lon))
+            }
+            RoutePlan(points,route.optDouble("distance"),route.optDouble("duration"),instructions)
         }
     }
 }
+
+fun nearestRouteDistance(route:List<Pair<Double,Double>>,lat:Double,lon:Double):Double = route.minOfOrNull { ClusterEngine.distance(lat,lon,it.first,it.second) } ?: Double.MAX_VALUE
 
 fun nearestRouteIndex(route:List<Pair<Double,Double>>,lat:Double,lon:Double):Int {
     if(route.isEmpty()) return 0
