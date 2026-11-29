@@ -234,12 +234,13 @@ private fun HamedDriverApp() {
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
     var routeProgress by remember { mutableStateOf<RouteProgress?>(null) }
     var routeProgressMeters by remember { mutableFloatStateOf(0f) }
+    var routeGeneration by remember { mutableIntStateOf(0) }
     val gpsFix=DriverLocation.current
     // The arrow and route-colour split share one animated distance along the same polyline.
-    val animatedRouteDistance=androidx.compose.runtime.key(route) {
+    val animatedRouteDistance=androidx.compose.runtime.key(routeGeneration) {
         animateFloatAsState(targetValue=routeProgressMeters,animationSpec=tween(700),label="forward-route-progress").value
     }
-    val displayedRoutePoint=remember(route,animatedRouteDistance) {
+    val displayedRoutePoint=remember(routeGeneration,animatedRouteDistance) {
         route?.let { routeProgressAtDistance(it.coordinates,animatedRouteDistance.toDouble()).point }
     }
     val smoothLatitude=(displayedRoutePoint?.first ?: gpsFix?.latitude ?: 0.0).toFloat()
@@ -303,11 +304,11 @@ private fun HamedDriverApp() {
         lastRouteAttempt=now
         routeRequestToken += 1
         val requestToken=routeRequestToken
-        routeProgress=null;routeProgressMeters=0f;routeIndex=0
         val forwardBearing=route?.let { routeBearingAtDistance(it.coordinates,routeProgressMeters.toDouble(),loc.bearing) }
         val gpsBearing=loc.bearing.takeIf { loc.hasBearing() && loc.hasSpeed() && loc.speed>1.5f }
         val bearingAligned=gpsBearing!=null && forwardBearing!=null && abs(((gpsBearing-forwardBearing+540f)%360f)-180f)<90f
         val initialBearing=if(bearingAligned) gpsBearing else forwardBearing ?: gpsBearing
+        routeGeneration+=1;routeProgress=null;routeProgressMeters=0f;routeIndex=0
         val destinationChanged=target?.id!=destination.id
         target=destination
         if(destinationChanged) { targetArrivalAt=0L;dwellSecondsLeft=300 }
