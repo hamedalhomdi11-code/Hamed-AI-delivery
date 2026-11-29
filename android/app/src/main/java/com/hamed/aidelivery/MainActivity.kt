@@ -30,6 +30,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -37,6 +38,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,8 +49,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import androidx.core.content.ContextCompat
 
 class MainActivity : ComponentActivity() {
@@ -76,7 +81,7 @@ private val Muted = Color(0xFFB8C5D0)
 
 private enum class Destination(val title: String, val symbol: String) {
     HOME("الرئيسية", "⌂"),
-    TASKS("المهام", "▤"),
+    TASKS("ورديتي", "◷"),
     ASSISTANT("المساعد", "✦"),
     SETTINGS("الإعدادات", "⚙")
 }
@@ -120,7 +125,7 @@ private fun HamedApp() {
                 Header()
                 when (destination) {
                     Destination.HOME -> HomeScreen(onOpenTasks = { destination = Destination.TASKS })
-                    Destination.TASKS -> TasksScreen()
+                    Destination.TASKS -> ShiftScreen()
                     Destination.ASSISTANT -> AssistantScreen()
                     Destination.SETTINGS -> SettingsScreen(
                         soundEnabled, {
@@ -293,41 +298,117 @@ private fun StatusRow(title: String, state: String, detail: String) {
 }
 
 @Composable
-private fun TasksScreen() {
+private fun ShiftScreen() {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("hamed_ai_delivery_settings", Context.MODE_PRIVATE) }
+    var startedAt by remember { mutableStateOf(prefs.getLong("shift_started_at", 0L)) }
+    var elapsedMs by remember { mutableStateOf(if (startedAt > 0L) System.currentTimeMillis() - startedAt else prefs.getLong("last_shift_duration", 0L)) }
+    var completedDeliveries by remember { mutableStateOf(prefs.getInt("completed_deliveries", 0)) }
+    var earningsText by remember { mutableStateOf(prefs.getString("shift_earnings", "") ?: "") }
+
+    LaunchedEffect(startedAt) {
+        while (startedAt > 0L) {
+            elapsedMs = System.currentTimeMillis() - startedAt
+            delay(1000L)
+        }
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Text("مركز المهام", fontSize = 21.sp, fontWeight = FontWeight.Bold)
+        Text("إدارة الوردية", fontSize = 21.sp, fontWeight = FontWeight.Bold)
         Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(22.dp)) {
             Column(
-                Modifier.fillMaxWidth().padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                Modifier.fillMaxWidth().padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text("▤", color = Mint, fontSize = 34.sp)
-                Text("لا توجد مهام متصلة", fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                Text(
-                    "سيظهر سجل المهام هنا بعد ربط مزود الطلبات والتحقق من صلاحية الاتصال.",
-                    color = Muted, fontSize = 13.sp, textAlign = TextAlign.Center, lineHeight = 20.sp
+                Text(if (startedAt > 0L) "الوردية جارية" else "الوردية متوقفة", color = if (startedAt > 0L) Mint else Muted, fontSize = 13.sp)
+                Text(formatDuration(elapsedMs), fontSize = 34.sp, fontWeight = FontWeight.Bold)
+                Button(
+                    onClick = {
+                        if (startedAt == 0L) {
+                            startedAt = System.currentTimeMillis()
+                            prefs.edit().putLong("shift_started_at", startedAt).apply()
+                        } else {
+                            val finalDuration = (System.currentTimeMillis() - startedAt).coerceAtLeast(0L)
+                            elapsedMs = finalDuration
+                            startedAt = 0L
+                            prefs.edit().remove("shift_started_at").putLong("last_shift_duration", finalDuration).apply()
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = Ink)
+                ) {
+                    Text(if (startedAt > 0L) "إنهاء الوردية" else "بدء الوردية", fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+        Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("إنجازاتك", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Text("$completedDeliveries طلبات مكتملة", color = Muted, fontSize = 13.sp)
+                Button(
+                    onClick = {
+                        completedDeliveries += 1
+                        prefs.edit().putInt("completed_deliveries", completedDeliveries).apply()
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = startedAt > 0L,
+                    colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = Ink)
+                ) { Text("تسجيل طلب مكتمل +1") }
+                OutlinedTextField(
+                    value = earningsText,
+                    onValueChange = {
+                        earningsText = it.filter { ch -> ch.isDigit() || ch == '.' || ch == ',' }
+                        prefs.edit().putString("shift_earnings", earningsText).apply()
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("الدخل الذي أدخلته يدوياً (ر.س)") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
                 )
+                Text("الأرقام هنا سجل شخصي يدوي، وليست بيانات مستلمة من شركة توصيل.", color = Muted, fontSize = 11.sp)
             }
         }
     }
 }
 
+private fun formatDuration(milliseconds: Long): String {
+    val totalSeconds = (milliseconds / 1000L).coerceAtLeast(0L)
+    val hours = totalSeconds / 3600L
+    val minutes = (totalSeconds % 3600L) / 60L
+    val seconds = totalSeconds % 60L
+    return String.format(java.util.Locale.US, "%02d:%02d:%02d", hours, minutes, seconds)
+}
+
 @Composable
 private fun AssistantScreen() {
+    var selectedTip by remember { mutableStateOf(0) }
+    val tips = listOf(
+        "قبل الانطلاق" to "تأكد من تثبيت الهاتف، وشحنه، ووضوح الرؤية. اضبط وجهتك قبل التحرك ولا تكتب أثناء القيادة.",
+        "إذا تأخر الطلب" to "تحقق من عنوان الاستلام وملاحظات العميل، ثم استخدم قناة الدعم الرسمية قبل اتخاذ أي إجراء.",
+        "راحة وتركيز" to "إذا شعرت بالإرهاق، توقف في مكان آمن وخذ استراحة. لا تجعل ضغط الوقت يسبق سلامتك.",
+        "تسليم مرتب" to "راجع اسم المستلم ورقم الطلب قبل التسليم، واحفظ إثبات التسليم داخل تطبيق الشركة المعتمد."
+    )
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Text("مساعد حامد الذكي", fontSize = 21.sp, fontWeight = FontWeight.Bold)
+        Text("مساعد السائق", fontSize = 21.sp, fontWeight = FontWeight.Bold)
+        Text("إرشادات سريعة تعمل دون اتصال بالإنترنت", color = Muted, fontSize = 12.sp)
+        tips.forEachIndexed { index, item ->
+            Button(
+                onClick = { selectedTip = index },
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (selectedTip == index) Mint else Panel,
+                    contentColor = if (selectedTip == index) Ink else Color.White
+                )
+            ) { Text(item.first, fontWeight = FontWeight.SemiBold) }
+        }
         Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(22.dp)) {
             Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("✦", color = Mint, fontSize = 30.sp)
-                Text("مركز المساعدة", fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                Text(
-                    "سيقدم المساعد إرشادات مرتبطة بحالة الطريق والمهام بعد ربط خدمات البيانات والذكاء الاصطناعي.",
-                    color = Muted, fontSize = 13.sp, lineHeight = 21.sp
-                )
-                Text("حالة الخدمة: غير مهيأة", color = Muted, fontSize = 12.sp)
+                Text(tips[selectedTip].first, color = Mint, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                Text(tips[selectedTip].second, color = Color.White, fontSize = 14.sp, lineHeight = 23.sp)
             }
         }
+        Text("هذه إرشادات محلية ثابتة وليست محادثة مع نموذج ذكاء اصطناعي متصل.", color = Muted, fontSize = 11.sp)
     }
 }
 
