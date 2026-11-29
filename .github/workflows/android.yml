@@ -19,7 +19,7 @@ jobs:
           base="https://github.com/hamedalhomdi11-code/Hamed-Smart-Delivery/releases/download/riyadh-db-current"
           curl -fL --retry 8 --retry-all-errors --retry-delay 10 "$base/hamed_smart_delivery_riyadh.sqlite.gz" -o android/app/src/main/assets/hamed_smart_delivery_riyadh.sqlite.gz
           curl -fL --retry 8 --retry-all-errors --retry-delay 10 "$base/hamed_smart_delivery_riyadh.sqlite.gz.sha256" -o android/app/src/main/assets/hamed_smart_delivery_riyadh.sqlite.gz.sha256
-          (cd android/app/src/main/assets && sha256sum -c hamed_smart_delivery_riyadh.sqlite.gz.sha256)
+          (cd android/app/src/main/assets && printf '%s  %s\n' "$(cat hamed_smart_delivery_riyadh.sqlite.gz.sha256)" hamed_smart_delivery_riyadh.sqlite.gz | sha256sum -c -)
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
