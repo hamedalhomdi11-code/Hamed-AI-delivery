@@ -111,6 +111,15 @@ class DriverCoreTest {
         assertTrue(offRoad>150.0)
     }
 
+    @Test fun offRouteRecoveryTriggersEarlierWithReliableGpsFixes() {
+        assertTrue(!OffRouteRules.shouldReroute(30.0,20.0,1,10_000L))
+        assertTrue(OffRouteRules.shouldReroute(30.0,20.0,2,10_000L))
+        assertTrue(OffRouteRules.shouldReroute(70.0,20.0,1,10_000L))
+        assertTrue(!OffRouteRules.shouldReroute(70.0,30.0,1,10_000L))
+        assertTrue(!OffRouteRules.shouldReroute(70.0,20.0,1,2_000L))
+        assertTrue(!OffRouteRules.shouldReroute(70.0,40.0,2,10_000L))
+    }
+
     @Test fun routeBearingPointsAlongTheNextRoadSegment() {
         val east=listOf(24.0 to 46.0,24.0 to 46.01)
         val bearing=routeBearing(east,0)
