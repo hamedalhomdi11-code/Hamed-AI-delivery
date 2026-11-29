@@ -27,6 +27,24 @@ Independent courier navigation and restaurant-cluster discovery app. This codeba
 - Location currently runs only while the app is in the foreground. Background tracking/foreground service, turn-by-turn maneuver instructions and spoken prompts, robust route deviation/rerouting, traffic-aware ETA, and physical-device acceptance testing remain to be completed.
 - This build is a functional engineering foundation, not a finished production navigation product. No fabricated live order or demand metrics are shown.
 
+
+## Authoritative Riyadh database
+- The app no longer treats Overpass as its primary database and never overwrites the master dataset with a small live query.
+- The Android build downloads the versioned SQLite release asset from the separate `Hamed-Smart-Delivery` data repository, verifies its SHA-256 checksum, and bundles the compressed database in the APK.
+- First launch extracts the database on an IO thread into app-private storage and opens it read-only. The app uses the existing `places`, `food_density_clusters_v3`, and `food_density_cluster_members_v3` tables directly.
+- The verified Library snapshot from 2026-11-26 contains 54,766 active place rows, including 7,778 restaurants, 488 compact restaurant hotspots (4,400 restaurant memberships), and 77,388 total rows across the database's 12 tables. The 77,388 figure is the sum of all table rows, not 77,388 unique businesses.
+- The data report describes Riyadh metropolitan bounding-box coverage, not an official city boundary. Cluster layers are algorithmically inferred density areas, not proof of live order demand.
+- The data publisher keeps the `riyadh-db-current` GitHub release asset current. Hamed AI Delivery remains a separate Android application and package.
+
+## Courier work loop
+- **Start work** starts location tracking, selects the highest-ranked available restaurant hotspot from the bundled database, and calculates an in-app route.
+- Arrival within 120 m starts the five-minute no-order timer.
+- If the driver has not marked an order within five minutes, the current hotspot is excluded for 15 minutes and the next candidate is routed automatically.
+- **Swap cluster** excludes the current hotspot for 10 minutes and immediately selects/routes to another hotspot.
+- **Order received** pauses hotspot selection and the five-minute timer. **Delivered** resumes discovery from the driver's latest GPS position.
+- Work and active-delivery flags plus hotspot exclusions persist across app restarts.
+- These are driver-confirmed order transitions; the app does not read HungerStation's private order stream or infer that an order was received.
+
 ## Build
 
 Requirements: JDK 17, Android SDK Platform 35, Android Gradle Plugin 8.7.3, Gradle 8.9.
