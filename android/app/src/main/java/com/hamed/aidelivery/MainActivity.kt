@@ -404,6 +404,7 @@ private fun HamedDriverApp() {
                     LaunchedEffect(mapView) {
                         mapView.getMapAsync { m ->
                             map=m
+                            mapView.post { if(mapView.height>0) m.setPadding(0,(mapView.height*0.24f).toInt(),0,0) }
                             m.setStyle(Style.Builder().fromUri(if(java.time.LocalTime.now().hour in 6..17) "https://tiles.openfreemap.org/styles/liberty" else "https://tiles.openfreemap.org/styles/dark")) { style ->
                                 addMapLayers(style)
                                 val loc=DriverLocation.current
