@@ -37,7 +37,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -64,6 +63,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        LocationTracker.stop()
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         super.onPause()
     }
@@ -164,47 +164,69 @@ private fun Header() {
     }
 }
 
-@Composable
-private fun HomeScreen(onOpenTasks: () -> Unit) {
-    val context = LocalContext.current
-    val locationManager = remember { context.getSystemService(Context.LOCATION_SERVICE) as LocationManager }
-    var locationStatus by remember { mutableStateOf("لم يبدأ تتبع الموقع") }
-    var isLocationTracking by remember { mutableStateOf(false) }
-    var permissionGranted by remember {
-        mutableStateOf(
-            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
-                ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
-        )
-    }
-    val locationListener = remember {
-        LocationListener { location ->
-            locationStatus = String.format(
-                java.util.Locale.US, "%.5f, %.5f · دقة %.0f م",
-                location.latitude, location.longitude, location.accuracy
-            )
-        }
-    }
+private object LocationTracker {
+    var status by mutableStateOf("لم يبدأ تتبع الموقع")
+        private set
+    var isTracking by mutableStateOf(false)
+        private set
+
+    private var manager: LocationManager? = null
+    private var listener: LocationListener? = null
+
     @SuppressLint("MissingPermission")
-    fun startLocationUpdates() {
-        if (!permissionGranted) return
+    fun start(context: Context) {
+        if (isTracking) return
+        val locationManager = context.applicationContext.getSystemService(Context.LOCATION_SERVICE) as LocationManager
         val provider = when {
             locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER) -> LocationManager.GPS_PROVIDER
             locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER) -> LocationManager.NETWORK_PROVIDER
             else -> null
         }
         if (provider == null) {
-            locationStatus = "خدمات الموقع معطلة في الجهاز"
-            isLocationTracking = false
+            status = "خدمات الموقع معطلة في الجهاز"
             return
+        }
+        val locationListener = LocationListener { location ->
+            status = String.format(
+                java.util.Locale.US, "%.5f, %.5f · دقة %.0f م",
+                location.latitude, location.longitude, location.accuracy
+            )
         }
         try {
             locationManager.requestLocationUpdates(provider, 5000L, 10f, locationListener, Looper.getMainLooper())
-            isLocationTracking = true
-            locationStatus = "جارٍ انتظار قراءة الموقع..."
+            manager = locationManager
+            listener = locationListener
+            isTracking = true
+            status = "جارٍ انتظار قراءة الموقع..."
         } catch (_: SecurityException) {
-            isLocationTracking = false
-            locationStatus = "تعذر الوصول إلى الموقع؛ تحقق من الأذونات"
+            status = "تعذر الوصول إلى الموقع؛ تحقق من الأذونات"
+            isTracking = false
         }
+    }
+
+    fun stop() {
+        val activeManager = manager
+        val activeListener = listener
+        if (activeManager != null && activeListener != null) {
+            activeManager.removeUpdates(activeListener)
+        }
+        manager = null
+        listener = null
+        isTracking = false
+        status = "تم إيقاف تحديث الموقع"
+    }
+}
+
+@Composable
+private fun HomeScreen(onOpenTasks: () -> Unit) {
+    val context = LocalContext.current
+    val locationStatus = LocationTracker.status
+    val isLocationTracking = LocationTracker.isTracking
+    var permissionGranted by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+                ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        )
     }
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -212,13 +234,10 @@ private fun HomeScreen(onOpenTasks: () -> Unit) {
         permissionGranted = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
             grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
         if (!permissionGranted) {
-            locationStatus = "لم يتم منح إذن الموقع"
+            // Keep location collection off unless the driver grants access.
         } else {
-            startLocationUpdates()
+            LocationTracker.start(context)
         }
-    }
-    DisposableEffect(locationManager) {
-        onDispose { locationManager.removeUpdates(locationListener) }
     }
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(24.dp)) {
@@ -226,14 +245,14 @@ private fun HomeScreen(onOpenTasks: () -> Unit) {
                 Text("مساحة عملك تبدأ من هنا", color = Muted, fontSize = 13.sp)
                 Text("خلّ تركيزك على الطريق.", fontSize = 24.sp, fontWeight = FontWeight.Bold)
                 Text(
-                    "منصة مساعدة للسائق تجمع المهام والملاحة والتنبيهات في مكان واحد.",
+                    "منصة مساعدة للسائق تجمع الوردية والموقع والإرشادات في مكان واحد.",
                     color = Muted, fontSize = 13.sp, lineHeight = 20.sp
                 )
                 Button(
                     onClick = onOpenTasks,
                     modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = Ink)
-                ) { Text("فتح مركز المهام", fontWeight = FontWeight.Bold) }
+                ) { Text("إدارة الوردية", fontWeight = FontWeight.Bold) }
             }
         }
         Text("حالة الخدمات", fontSize = 17.sp, fontWeight = FontWeight.Bold)
@@ -244,11 +263,9 @@ private fun HomeScreen(onOpenTasks: () -> Unit) {
                 Button(
                     onClick = {
                         if (isLocationTracking) {
-                            locationManager.removeUpdates(locationListener)
-                            isLocationTracking = false
-                            locationStatus = "تم إيقاف تحديث الموقع"
+                            LocationTracker.stop()
                         } else if (permissionGranted) {
-                            startLocationUpdates()
+                            LocationTracker.start(context)
                         } else {
                             permissionLauncher.launch(arrayOf(
                                 Manifest.permission.ACCESS_FINE_LOCATION,
@@ -270,7 +287,7 @@ private fun HomeScreen(onOpenTasks: () -> Unit) {
             }
         }
         StatusRow("الطلبات", "غير متصل", "لا يوجد مصدر طلبات مربوط")
-        StatusRow("المساعد الذكي", "غير متصل", "ينتظر إعداد خدمة الذكاء")
+        StatusRow("المساعد الذكي", "محلي", "إرشادات السائق تعمل دون اتصال")
         Spacer(Modifier.weight(1f))
         Text(
             "لا تُعرض بيانات تجريبية على أنها بيانات تشغيل مباشرة.",
