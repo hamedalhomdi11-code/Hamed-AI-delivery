@@ -584,7 +584,9 @@ object SharedDestinationResolver {
                 val item=org.json.JSONArray(response.body?.string().orEmpty()).optJSONObject(0) ?: return@use null
                 val lat=item.optString("lat").toDoubleOrNull() ?: return@use null
                 val lon=item.optString("lon").toDoubleOrNull() ?: return@use null
-                if(lat in 24.0..25.5 && lon in 45.8..47.8) lat to lon else null
+                // Accept validated Saudi coordinates, not only Riyadh, so shared pins
+                // in Dammam, Jeddah, Madinah and other cities are not discarded.
+                if(lat in 16.0..33.0 && lon in 34.0..56.0) lat to lon else null
             }
         }.getOrNull()
     }

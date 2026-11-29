@@ -629,21 +629,23 @@ private fun HamedDriverApp() {
 
 private fun comicArabic(instruction:String):String {
     val prefix=when {
-        instruction.contains("يسار") -> "يا وحش، يسار بهدوء لا تفاجئ الرصيف. "
-        instruction.contains("يمين") -> "يمين يا بطل، خل المقود يتنفس. "
-        instruction.contains("دوار") -> "دوار قدامك، ادخله بالعقل مو بالحماس. "
-        instruction.contains("وصلت") -> "وصلنا يا أسطورة، انزل من السيارة قبل لا تطلب منا نوصلك. "
-        else -> "يا كابتن، ركّز معي ولا تخلينا نضيع. "
+        instruction.contains("يسار") -> listOf("يا بطل، يسار بهدوء وخلك مع المسار. ","يسارك قريب، لا تفاجئ الرصيف يا وحش. ","خذ اليسار بثقة، مو بسرعة فورمولا. ").random()
+        instruction.contains("يمين") -> listOf("يمين يا كابتن، الإشارة أولاً والسلامة دائماً. ","انعطف يمين، وخلك رايق يا أسطورة. ","يمينك قريب، لا تدخلها دخول الأبطال في الأفلام. ").random()
+        instruction.contains("دوار") -> listOf("دوار قدامك، ادخله بالعقل مو بالحماس. ","جهّز نفسك للدوار، وعدّ المخارج قبل تختار. ","دوار! خلك هادي، مو سباق كارتينغ. ").random()
+        instruction.contains("مخرج") || instruction.contains("منحدر") -> listOf("المخرج الجاي، لا تفوّته وتقول الخريطة ما نبهتني. ","استعد للمخرج، وخذ مسارك بدري. ").random()
+        instruction.contains("اندماج") || instruction.contains("اندمج") -> listOf("اندماج قدامك، راقب المرايا وخلك سلس. ","ادخل مع حركة الطريق بأمان، لا تزاحم. ").random()
+        else -> listOf("يا كابتن، ركّز معي والطريق قدامك. ","واصل يا وحش، وخلك منتبه للإشارات. ","أمورك طيبة، اتبع المسار ولا تستعجل. ").random()
     }
     return prefix+instruction
 }
 private fun comicEnglish(instruction:String):String {
     val prefix=when {
-        instruction.contains("left",true) -> "Easy tiger, take the left. The curb is not your enemy. "
-        instruction.contains("right",true) -> "Right turn, captain. Smooth moves, not action-movie moves. "
-        instruction.contains("roundabout",true) -> "Roundabout ahead. Keep it cool, not a merry-go-round. "
-        instruction.contains("arrived",true) -> "You made it, legend. Park first, celebrate second. "
-        else -> "Eyes on the road, champ. Your phone is not driving. "
+        instruction.contains("left",true) -> listOf("Easy tiger, take the left safely. ","Left turn coming up. Smooth is fast, captain. ","Prepare for the left; keep your eyes on the road. ").random()
+        instruction.contains("right",true) -> listOf("Right turn, captain. Signal and take it easy. ","Your right turn is coming. No movie stunts. ","Take the right smoothly and stay alert. ").random()
+        instruction.contains("roundabout",true) -> listOf("Roundabout ahead. Keep it cool, not a merry-go-round. ","Approaching a roundabout. Choose the correct exit safely. ").random()
+        instruction.contains("exit",true) || instruction.contains("ramp",true) -> listOf("Exit coming up. Get into the correct lane early. ","Prepare for the exit; no last-second heroics. ").random()
+        instruction.contains("merge",true) -> listOf("Merge carefully and check your mirrors. ","Time to merge. Be smooth, not dramatic. ").random()
+        else -> listOf("Eyes on the road, champ. Your phone is not driving. ","Keep going, legend, and follow the signs. ","Steady does it. Safety first, speed second. ").random()
     }
     return prefix+instruction
 }
