@@ -546,8 +546,11 @@ fun parseSharedDestinationCoordinates(text:String):Pair<Double,Double>? {
     val uri=runCatching { Uri.parse(text) }.getOrNull()
     // Destination query parameters must win over @lat,lon, which is often only the map viewport.
     val destinationKeys=listOf("q","query","destination","daddr","ll","latlng","dropoff","delivery_address","location")
+    val rawQuery=text.substringAfter('?', "").substringBefore('#')
     for(key in destinationKeys) {
-        val value=runCatching { uri?.getQueryParameter(key) }.getOrNull() ?: continue
+        val encodedValue=Regex("(?:^|&)"+Regex.escape(key)+"=([^&#]*)",RegexOption.IGNORE_CASE).find(rawQuery)?.groupValues?.get(1)
+        val value=encodedValue?.let { runCatching { URLDecoder.decode(it,"UTF-8") }.getOrDefault(it) }
+            ?: runCatching { uri?.getQueryParameter(key) }.getOrNull() ?: continue
         val marker=Regex("!3d(-?\\d{1,2}\\.\\d+)!4d(-?\\d{1,3}\\.\\d+)",RegexOption.IGNORE_CASE).find(value)
         if(marker!=null) valid(marker.groupValues[1].toDoubleOrNull(),marker.groupValues[2].toDoubleOrNull())?.let { return it }
         val pair=Regex("^\\s*(-?\\d{1,2}\\.\\d+)\\s*,\\s*(-?\\d{1,3}\\.\\d+)\\s*$").find(value)
