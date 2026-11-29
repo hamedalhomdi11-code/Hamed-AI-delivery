@@ -1,28 +1,28 @@
 # Hamed AI Delivery
 
-An independent Android-first driver companion. This repository is separate from Hamed Smart Delivery.
+Independent courier navigation and restaurant-cluster discovery app. This codebase is intentionally separate from Hamed Smart Delivery.
 
-## Implemented foundation
+## Current rebuild architecture
 
-- Native Android app using Kotlin and Jetpack Compose.
-- Arabic RTL interface with four sections: dashboard, shift log, driver guidance, and settings.
-- The display stays awake while the app is in the foreground; the keep-screen-on flag is cleared when the app leaves the foreground.
-- Location is opt-in. The driver starts it explicitly, grants runtime permission, and can stop it manually. Precise permission uses GPS when available; approximate permission falls back to the network provider when available. Updates remain active while switching app tabs and stop when the app is backgrounded.
-- Local shift timer, completed-delivery counter, and manually entered earnings are persisted on the device.
-- Driver safety and delivery workflow guidance is available offline, with optional Arabic text-to-speech through the device's installed TTS engine.
-- A destination shortcut hands off to the maps/navigation app installed on the device; it does not calculate routes inside this app.
-- Independent launcher icon and application ID: `com.hamed.aidelivery`.
+- Native Android / Kotlin / Jetpack Compose UI with a navy-blue-cyan visual system based on the supplied app emblem.
+- MapLibre Native map rendered inside the app. The driver does not need to open a separate maps app.
+- Riyadh food-place ingestion from OpenStreetMap Overpass: restaurants, fast food, cafes and food courts within a Riyadh metro bounding area.
+- SQLite local cache for downloaded food-place records.
+- A lightweight clustering engine groups nearby food places and ranks clusters using place density and distance from the driver's current location.
+- Automatic destination selection with a score hysteresis; manual destination selection; 20-minute manual override; 30-minute temporary exclusion; automatic reevaluation is rate-limited to avoid rapid destination oscillation.
+- Foreground location tracking, driver marker, map camera follow, in-app road route display, and separate completed (cyan) / remaining (blue) route strokes.
+- Route distance and approximate remaining distance/time derived from route geometry.
+- Unit tests for clustering, exclusion, route distance and route-progress indexing.
 
-## Not implemented yet
+## Data truth and limitations
 
-- Live delivery-provider integrations or real order ingestion.
-- Embedded turn-by-turn navigation, route matching, or rerouting.
-- Background location tracking / persistent location foreground service.
-- Cloud account, synchronization, or backend API.
-- Connected generative AI. The current driver guidance is static offline content and is labelled as such.
-- Production release signing and device acceptance testing.
-
-The app must never present placeholder values as live operational data.
+- OpenStreetMap restaurant data is community-contributed POI data. It is not a live feed of delivery orders, restaurant demand, queue volume, courier density, or acceptance probability. Cluster ranking is a geographic-density heuristic, not a claim that orders are waiting there.
+- Riyadh data coverage and naming quality vary by neighborhood. Missing or stale OSM places must not be interpreted as an empty restaurant market.
+- Overpass public instances and the public OSRM demo are development endpoints, not production service guarantees. Overpass usage policies require caching and conservative request rates. OSRM demo access is best-effort and restricted; it must not be used as the production routing backend.
+- OpenFreeMap is used for the initial map style. Production tile hosting, offline regional packs, and service-level agreements still need a selected provider or self-hosted infrastructure.
+- OSM data is licensed under ODbL and must retain attribution; see https://www.openstreetmap.org/copyright.
+- Location currently runs only while the app is in the foreground. Background tracking/foreground service, turn-by-turn maneuver instructions and spoken prompts, robust route deviation/rerouting, traffic-aware ETA, and physical-device acceptance testing remain to be completed.
+- This build is a functional engineering foundation, not a finished production navigation product. No fabricated live order or demand metrics are shown.
 
 ## Build
 
@@ -35,13 +35,22 @@ gradle testDebugUnitTest assembleDebug
 
 APK output: `android/app/build/outputs/apk/debug/app-debug.apk`.
 
-GitHub Actions runs unit tests and assembles the debug APK on pushes to `main`, then publishes the APK as the `hamed-ai-delivery-debug` workflow artifact.
+GitHub Actions runs unit tests and assembles the debug APK for main and rebuild branches, then publishes `hamed-ai-delivery-debug`.
+
+## Production roadmap
+
+1. Replace public Overpass/OSRM development endpoints with a controlled Riyadh data pipeline and owned/contracted routing service.
+2. Expand Riyadh data model with neighborhood boundaries, road restrictions, entrances, opening hours, cuisine, verified phone/branch identities, and freshness/source metadata.
+3. Add route steps, spoken maneuver guidance, route deviation detection, safe rerouting, speed/arrival estimates, and persistent foreground tracking.
+4. Build demand intelligence only from lawful, consented, real operational signals (not inferred fake order counts).
+5. Add offline map packs and incremental cache management.
+6. Run field acceptance tests on the target Android devices and sign a production release.
 
 ## Engineering rules
 
-1. No fake live GPS, order, route, or AI data.
-2. Request sensitive permissions only after a clear user action.
-3. Keep location collection off by default and stop it when the app leaves the foreground.
-4. Any future background tracking must use a compliant location foreground service and persistent notification.
-5. Keep backend secrets out of the APK.
-6. Test offline, permission-denied, and device-specific failure states before release.
+1. Never label POI density as live order demand.
+2. Never present placeholder coordinates, order counts, traffic, or ETA as live data.
+3. Keep location collection opt-in and explain when it is active.
+4. Respect provider rate limits, terms, privacy, and OpenStreetMap attribution.
+5. Keep backend credentials out of the APK.
+6. Validate offline, denied-permission, poor-GPS, provider-timeout, and rerouting states before release.
