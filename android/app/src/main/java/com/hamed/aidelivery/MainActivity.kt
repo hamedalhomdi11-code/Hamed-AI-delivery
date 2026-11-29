@@ -575,7 +575,7 @@ private fun HamedDriverApp() {
                         else if(orderActive) Surface(color=Deep.copy(alpha=.92f),shape=RoundedCornerShape(13.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Lime.copy(alpha=.45f))) {
                             Text(if(arabic) "الطلب مسجل · شارك رابط العميل من هنقرستيشن" else "Order active · share the customer link from HungerStation",color=White,fontSize=10.sp,modifier=Modifier.padding(horizontal=10.dp,vertical=8.dp),maxLines=1,overflow=TextOverflow.Ellipsis)
                         }
-                        else if(workActive && target!=null) TargetCard(target,clusters.size,autoMode,arabic,onNavigate={target?.let(::requestRoute)},onExclude={
+                        else if(workActive && target!=null) TargetCard(target,clusters.size,autoMode,arabic,onNavigate={followMe=true;target?.let(::requestRoute)},onExclude={
                             target?.let { excludedUntil=excludedUntil+(it.id to (CourierRules.exclusionUntil(System.currentTimeMillis(),true))); prefs.edit().putString("excluded_until",JSONObject(excludedUntil.mapValues { e -> e.value.toString() }).toString()).apply();target=null;route=null;targetArrivalAt=0L;recalculate(setOf(it.id)) }
                         })
                         else if(workActive) Surface(color=Deep.copy(alpha=.90f),shape=RoundedCornerShape(12.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Cyan.copy(alpha=.35f))) {
@@ -586,7 +586,7 @@ private fun HamedDriverApp() {
                 BottomControls(
                     tracking=DriverLocation.tracking,auto=autoMode,busy=busy,workActive=workActive,orderActive=orderActive,
                     onStartWork={
-                        externalNavigationActive=false;workActive=true;orderActive=false;autoMode=true;prefs.edit().putBoolean("work_active",true).putBoolean("order_active",false).putBoolean("auto_mode",true).apply();status=if(arabic) "بدأ البحث عن أقرب تجمع مطاعم" else "Finding the nearest restaurant hotspot";
+                        followMe=true;externalNavigationActive=false;workActive=true;orderActive=false;autoMode=true;prefs.edit().putBoolean("work_active",true).putBoolean("order_active",false).putBoolean("auto_mode",true).apply();status=if(arabic) "بدأ البحث عن أقرب تجمع مطاعم" else "Finding the nearest restaurant hotspot";
                         if(ContextCompat.checkSelfPermission(context,Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED || ContextCompat.checkSelfPermission(context,Manifest.permission.ACCESS_COARSE_LOCATION)==PackageManager.PERMISSION_GRANTED) DriverLocation.start(context)
                         else permission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION))
                     },
