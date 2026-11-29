@@ -38,7 +38,7 @@ Independent courier navigation and restaurant-cluster discovery app. This codeba
 
 ## Courier work loop
 - **Start work** starts location tracking, selects the highest-ranked available restaurant hotspot from the bundled database, and calculates an in-app route.
-- Arrival within 120 m starts the five-minute no-order timer.
+- Arrival within the selected hotspot's adaptive 120–350 m radius starts the five-minute no-order timer; the exit radius adds 100 m hysteresis to avoid GPS flicker.
 - If the driver has not marked an order within five minutes, the current hotspot is excluded for 15 minutes and the next candidate is routed automatically.
 - **Swap cluster** excludes the current hotspot for 10 minutes and immediately selects/routes to another hotspot.
 - **Order received** pauses hotspot selection and the five-minute timer. **Delivered** resumes discovery from the driver's latest GPS position.
