@@ -175,7 +175,6 @@ private fun HamedDriverApp() {
         }.getOrDefault(emptyMap()))
     }
     val excluded=excludedUntil.filterValues { it>System.currentTimeMillis() }.keys
-    var manualUntil by remember { mutableLongStateOf(0L) }
     var lastAutoSwitch by remember { mutableLongStateOf(0L) }
     var targetArrivalAt by remember { mutableLongStateOf(0L) }
     var lastRouteAttempt by remember { mutableLongStateOf(0L) }
@@ -219,7 +218,7 @@ private fun HamedDriverApp() {
         val loc=DriverLocation.current ?: return
         clusters=DriverDatabase.restaurantClusters(loc.latitude,loc.longitude,excluded+additionalExcluded)
         val now=System.currentTimeMillis()
-        if(workActive && !orderActive && autoMode && now>manualUntil) {
+        if(workActive && !orderActive && autoMode) {
             val best=clusters.firstOrNull()
             val old=target
             if(best!=null && (old==null || old.id !in clusters.map { it.id })) {
@@ -327,7 +326,7 @@ private fun HamedDriverApp() {
             }
         }
         val t=target
-        if(t!=null && workActive && !orderActive && autoMode && System.currentTimeMillis()>manualUntil) {
+        if(t!=null && workActive && !orderActive && autoMode) {
             val distanceToTarget=ClusterEngine.distance(loc.latitude,loc.longitude,t.latitude,t.longitude)
             val now=System.currentTimeMillis()
             if(distanceToTarget<CourierRules.arrivalRadiusMeters(t.radiusMeters)) {
@@ -404,7 +403,7 @@ private fun HamedDriverApp() {
                     onManualSwitch={
                         val current=target
                         if(current!=null){excludedUntil=excludedUntil+(current.id to (System.currentTimeMillis()+10*60*1000));prefs.edit().putString("excluded_until",JSONObject(excludedUntil.mapValues { e -> e.value.toString() }).toString()).apply()}
-                        target=null;route=null;targetArrivalAt=0L;manualUntil=0L;status="تم استبعاد التجمع السابق 10 دقائق؛ جارٍ اختيار بديل";recalculate(current?.let { setOf(it.id) } ?: emptySet())
+                        target=null;route=null;targetArrivalAt=0L;status="تم استبعاد التجمع السابق 10 دقائق؛ جارٍ اختيار بديل";recalculate(current?.let { setOf(it.id) } ?: emptySet())
                     },
                     onAuto={autoMode=it;prefs.edit().putBoolean("auto_mode",it).apply();if(it){manualUntil=0L;recalculate()}},
                     onDatabaseInfo={ status="قاعدة الرياض مثبتة: ${dbStats.totalRecords} سجل · ${dbStats.activePlaces} موقع · ${dbStats.restaurants} مطعم · ${dbStats.compactHotspots} تجمع" }
@@ -422,7 +421,7 @@ private fun HamedDriverApp() {
                             LazyColumn(verticalArrangement=Arrangement.spacedBy(8.dp)) {
                                 items(clusters.filter { search.isBlank() || it.places.any { p -> p.name.contains(search,true) } || it.label.contains(search,true) || it.neighborhood.contains(search,true) },key={it.id}) { c ->
                                     ClusterRow(c,DriverLocation.current?.let { ClusterEngine.distance(it.latitude,it.longitude,c.latitude,c.longitude) } ?: 0.0,onClick={
-                                        manualUntil=System.currentTimeMillis()+20*60*1000;target=c;targetArrivalAt=0L;showPlaces=false
+                                        target=c;targetArrivalAt=0L;showPlaces=false
                                         map?.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.newLatLngZoom(LatLng(c.latitude,c.longitude),15.0))
                                         if(DriverLocation.current!=null) requestRoute(c)
                                     },onExclude={
