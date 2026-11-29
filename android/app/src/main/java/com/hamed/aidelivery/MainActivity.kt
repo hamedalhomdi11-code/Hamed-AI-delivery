@@ -153,7 +153,7 @@ private object DriverLocation {
         val lon=prefs.getString("lon",null)?.toDoubleOrNull()
         if(lat!=null && lon!=null) current=Location("hamed-service").apply {
             latitude=lat;longitude=lon;accuracy=prefs.getFloat("accuracy",50f)
-            time=prefs.getLong("time",System.currentTimeMillis())
+            time=prefs.getLong("time",System.currentTimeMillis()); if(prefs.getBoolean("has_bearing",false)) bearing=prefs.getFloat("bearing",0f)
         }
         val wasTracking=tracking
         tracking=false
@@ -228,7 +228,7 @@ private fun HamedDriverApp() {
                 if(lat.isFinite() && lon.isFinite()) {
                     DriverLocation.current=Location("hamed-service").apply {
                         latitude=lat;longitude=lon;accuracy=intent.getFloatExtra("accuracy",50f)
-                        time=intent.getLongExtra("time",System.currentTimeMillis())
+                        time=intent.getLongExtra("time",System.currentTimeMillis()); if(intent.getBooleanExtra("has_bearing",false)) bearing=intent.getFloatExtra("bearing",0f)
                     }
                     DriverLocation.tracking=true
                     DriverLocation.message="دقة الموقع ±${DriverLocation.current?.accuracy?.toInt() ?: 0} م · تتبع بالخلفية"
