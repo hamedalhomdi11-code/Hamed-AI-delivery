@@ -446,7 +446,7 @@ private fun HamedDriverApp() {
                 BottomControls(
                     tracking=DriverLocation.tracking,auto=autoMode,busy=busy,workActive=workActive,orderActive=orderActive,
                     onStartWork={
-                        workActive=true;orderActive=false;autoMode=true;prefs.edit().putBoolean("work_active",true).putBoolean("order_active",false).putBoolean("auto_mode",true).apply();status="بدأ البحث عن أقرب تجمع مطاعم";
+                        workActive=true;orderActive=false;autoMode=true;prefs.edit().putBoolean("work_active",true).putBoolean("order_active",false).putBoolean("auto_mode",true).apply();status=if(arabic) "بدأ البحث عن أقرب تجمع مطاعم" else "Finding the nearest restaurant hotspot";
                         if(ContextCompat.checkSelfPermission(context,Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED || ContextCompat.checkSelfPermission(context,Manifest.permission.ACCESS_COARSE_LOCATION)==PackageManager.PERMISSION_GRANTED) DriverLocation.start(context)
                         else permission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION))
                     },
@@ -456,7 +456,7 @@ private fun HamedDriverApp() {
                     onManualSwitch={
                         val current=target
                         if(current!=null){excludedUntil=excludedUntil+(current.id to (System.currentTimeMillis()+10*60*1000));prefs.edit().putString("excluded_until",JSONObject(excludedUntil.mapValues { e -> e.value.toString() }).toString()).apply()}
-                        target=null;route=null;targetArrivalAt=0L;status="تم استبعاد التجمع السابق 10 دقائق؛ جارٍ اختيار بديل";recalculate(current?.let { setOf(it.id) } ?: emptySet())
+                        target=null;route=null;targetArrivalAt=0L;status=if(arabic) "تم استبعاد التجمع السابق 10 دقائق؛ جارٍ اختيار بديل" else "Previous hotspot excluded for 10 minutes; finding another";recalculate(current?.let { setOf(it.id) } ?: emptySet())
                     },
                     onAuto={autoMode=it;prefs.edit().putBoolean("auto_mode",it).apply();if(it){recalculate()}},
                     onDatabaseInfo={ status="قاعدة الرياض مثبتة: ${dbStats.totalRecords} سجل · ${dbStats.activePlaces} موقع · ${dbStats.restaurants} مطعم · ${dbStats.compactHotspots} تجمع" },
@@ -469,9 +469,9 @@ private fun HamedDriverApp() {
                 Dialog(onDismissRequest={showPlaces=false}) {
                     Surface(shape=RoundedCornerShape(26.dp),color=Deep,modifier=Modifier.fillMaxWidth().heightIn(max=650.dp)) {
                         Column(Modifier.padding(18.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                            Text("اختيار تجمع يدوي",fontSize=20.sp,fontWeight=FontWeight.Bold,color=White)
-                            OutlinedTextField(value=search,onValueChange={search=it},modifier=Modifier.fillMaxWidth(),singleLine=true,placeholder={Text("فلترة التجمعات المعروضة (اختياري)")})
-                            Text("${clusters.size} تجمع مطاعم معتمد · ${dbStats.restaurants} مطعم من قاعدة الرياض",color=Cyan,fontSize=12.sp)
+                            Text(if(arabic) "اختيار تجمع يدوي" else "Choose a hotspot",fontSize=20.sp,fontWeight=FontWeight.Bold,color=White)
+                            OutlinedTextField(value=search,onValueChange={search=it},modifier=Modifier.fillMaxWidth(),singleLine=true,placeholder={Text(if(arabic) "فلترة التجمعات المعروضة (اختياري)" else "Filter listed hotspots (optional)")})
+                            Text(if(arabic) "${clusters.size} تجمع مطاعم معتمد · ${dbStats.restaurants} مطعم من قاعدة الرياض" else "${clusters.size} mapped hotspots · ${dbStats.restaurants} Riyadh restaurants",color=Cyan,fontSize=12.sp)
                             LazyColumn(verticalArrangement=Arrangement.spacedBy(8.dp)) {
                                 items(clusters.filter { search.isBlank() || it.places.any { p -> p.name.contains(search,true) } || it.label.contains(search,true) || it.neighborhood.contains(search,true) },key={it.id}) { c ->
                                     ClusterRow(c,DriverLocation.current?.let { ClusterEngine.distance(it.latitude,it.longitude,c.latitude,c.longitude) } ?: 0.0,onClick={
@@ -634,7 +634,7 @@ private fun comicEnglish(instruction:String):String {
                 val cuisines=c.places.map { it.cuisine }.filter { it.isNotBlank() }.distinct().take(2).joinToString(" · ")
                 if(cuisines.isNotBlank()) Text(cuisines,color=Cyan.copy(alpha=.8f),fontSize=9.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
             }
-            TextButton(onClick=onClick){Text("اختر",color=Cyan)}
+            TextButton(onClick=onClick){Text(if(true) "اختر" else "Select",color=Cyan)}
             TextButton(onClick=onExclude){Text("استبعاد",color=Soft,fontSize=10.sp)}
         }
     }
