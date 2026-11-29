@@ -413,7 +413,7 @@ private fun HamedDriverApp() {
             if(followMe) map?.animateCamera(
                 org.maplibre.android.camera.CameraUpdateFactory.newCameraPosition(
                     CameraPosition.Builder().target(LatLng(loc.latitude,loc.longitude)).zoom(17.4).tilt(52.0).bearing(heading.toDouble()).build()
-                ),850
+                ),1200
             )
             val next=r.instructions.firstOrNull { it.atRouteIndex>=routeIndex && it.atRouteIndex>spokenInstructionIndex }
             if(next!=null && ClusterEngine.distance(loc.latitude,loc.longitude,next.latitude,next.longitude)<260.0) {
@@ -583,7 +583,7 @@ private fun comicEnglish(instruction:String):String {
 
 @Composable private fun TargetCard(target:RestaurantCluster?,count:Int,auto:Boolean,arabic:Boolean,onNavigate:()->Unit,onExclude:()->Unit) {
     Surface(color=Deep.copy(alpha=.96f),shape=RoundedCornerShape(22.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Blue.copy(alpha=.65f)),shadowElevation=14.dp) {
-        Column(Modifier.fillMaxWidth().padding(14.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.fillMaxWidth().padding(9.dp),verticalArrangement=Arrangement.spacedBy(5.dp)) {
             Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween,modifier=Modifier.fillMaxWidth()) {
                 Text(if(arabic) { if(auto) "الوجهة الذكية المقترحة" else "اختيارك اليدوي" } else { if(auto) "Smart suggested hotspot" else "Manual selection" },color=Cyan,fontSize=11.sp,fontWeight=FontWeight.Bold)
                 Text(if(auto)"AUTO" else "MANUAL",color=Lime,fontSize=9.sp,fontWeight=FontWeight.Black)
@@ -592,8 +592,8 @@ private fun comicEnglish(instruction:String):String {
                 Text(if(arabic) "ابدأ تحديد موقعك لاكتشاف أقرب تجمع مطاعم" else "Enable location to find the nearest restaurant hotspot",color=White,fontSize=14.sp,fontWeight=FontWeight.SemiBold)
                 Text(if(arabic) "سيتم ترتيب التجمعات بحسب الكثافة والمسافة، وليس المسافة وحدها." else "Hotspots are ranked by both restaurant density and distance.",color=Soft,fontSize=10.sp)
             } else {
-                Text(target.label,color=White,fontSize=17.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
-                Text(if(arabic) "${target.count} مطعم · نطاق ${formatDistance(target.radiusMeters)} · ${count} تجمع متاح" else "${target.count} restaurants · ${formatDistance(target.radiusMeters)} radius · ${count} available",color=Soft,fontSize=10.sp)
+                Text(target.label,color=White,fontSize=14.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
+                Text(if(arabic) "${target.count} مطعم · نطاق ${formatDistance(target.radiusMeters)} · ${count} تجمع متاح" else "${target.count} restaurants · ${formatDistance(target.radiusMeters)} radius · ${count} available",color=Soft,fontSize=9.sp)
                 Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                     Button(onClick=onNavigate,modifier=Modifier.weight(1f),colors=ButtonDefaults.buttonColors(containerColor=Blue,contentColor=White),shape=RoundedCornerShape(13.dp)){Text(if(arabic) "ابدأ التوجيه" else "Start navigation")}
                     OutlinedButton(onClick=onExclude,shape=RoundedCornerShape(13.dp),colors=ButtonDefaults.outlinedButtonColors(contentColor=Cyan)){Text(if(arabic) "استبعاد" else "Exclude")}
@@ -631,9 +631,9 @@ private fun comicEnglish(instruction:String):String {
     onManualSwitch:()->Unit,onAuto:(Boolean)->Unit,onDatabaseInfo:()->Unit,
     arabic:Boolean,voiceEnabled:Boolean,onLanguage:(Boolean)->Unit,onVoice:(Boolean)->Unit
 ) {
-    Column(Modifier.fillMaxWidth().background(Night).padding(horizontal=9.dp,vertical=7.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.fillMaxWidth().background(Night).padding(horizontal=9.dp,vertical=4.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-            Button(onClick=if(workActive) onStopWork else onStartWork,modifier=Modifier.weight(1.1f),colors=ButtonDefaults.buttonColors(containerColor=if(workActive) Color(0xFFFF647C) else Lime,contentColor=Night),shape=RoundedCornerShape(12.dp),contentPadding=PaddingValues(horizontal=3.dp,vertical=9.dp)) {
+            Button(onClick=if(workActive) onStopWork else onStartWork,modifier=Modifier.weight(1.1f),colors=ButtonDefaults.buttonColors(containerColor=if(workActive) Color(0xFFFF647C) else Lime,contentColor=Night),shape=RoundedCornerShape(12.dp),contentPadding=PaddingValues(horizontal=3.dp,vertical=6.dp)) {
                 Text(if(arabic) { if(workActive) "إيقاف العمل" else "بدء العمل" } else { if(workActive) "Stop work" else "Start work" },fontSize=11.sp,fontWeight=FontWeight.Bold,maxLines=1)
             }
             Button(onClick=onOrder,enabled=workActive && !orderActive,modifier=Modifier.weight(1f),colors=ButtonDefaults.buttonColors(containerColor=Blue,contentColor=White,disabledContainerColor=Deep),shape=RoundedCornerShape(12.dp),contentPadding=PaddingValues(horizontal=3.dp,vertical=9.dp)) {
