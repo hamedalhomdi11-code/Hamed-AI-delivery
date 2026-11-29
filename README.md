@@ -9,7 +9,7 @@ Independent courier navigation and restaurant-cluster discovery app. This codeba
 - Riyadh food-place ingestion from OpenStreetMap Overpass: restaurants, fast food, cafes and food courts within a Riyadh metro bounding area.
 - SQLite local cache for downloaded food-place records.
 - A lightweight clustering engine groups nearby food places and ranks clusters using place density and distance from the driver's current location.
-- Automatic destination selection with a score hysteresis; manual destination selection; 20-minute manual override; 30-minute temporary exclusion; automatic reevaluation is rate-limited to avoid rapid destination oscillation.
+- Automatic destination selection with a score hysteresis; manual destination selection; 20-minute manual override; 30-minute temporary exclusion; automatic reevaluation is rate-limited to avoid rapid destination oscillation; an automatically selected destination is handed off after a five-minute arrival dwell.
 - Persistent Android location foreground service with a visible notification; tracking continues after the activity moves to the background until the driver stops it.
 - Driver marker, map camera follow, in-app road route display, and separate completed (cyan) / remaining (blue) route strokes.
 - Arabic spoken maneuver prompts from route steps, approximate remaining distance/ETA, and automatic recalculation after repeated off-route readings.
