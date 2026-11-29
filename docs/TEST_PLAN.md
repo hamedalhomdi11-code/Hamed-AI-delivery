@@ -7,7 +7,7 @@
 - [x] CI verifies SQLite integrity and expected counts before packaging.
 - [x] APK embeds the full database; no first-run database download is required.
 - [x] Database snapshot: 12 tables, 77,388 total table rows, 54,766 active places, 7,778 restaurants, 488 restaurant hotspots, 4,400 hotspot memberships.
-- [x] Unit tests cover cluster creation/ranking, 5-minute wait, 10/15-minute exclusions, route progress, point-to-segment deviation distance, and route bearing.
+- [x] Unit tests cover cluster creation/ranking, 5-minute wait, 5/10-minute exclusions, route progress, point-to-segment deviation distance, and route bearing.
 - [x] Debug APKs are built for ARM64 and ARMv7.
 
 ## Physical Android acceptance — still required
@@ -23,7 +23,7 @@
 - [ ] Verify the completed route segment is cyan and remaining segment blue, with distance and ETA updating.
 - [ ] Drive safely off route and verify two reliable fixes more than 35 m from the route (or one reliable fix beyond 90 m) trigger a new route promptly; verify loop intersections do not cause route-progress jumps.
 - [ ] Verify arrival inside the hotspot's adaptive 120–350 m radius starts the 5-minute wait; leaving the wider reset radius resets arrival state.
-- [ ] With no order marked, verify 5-minute expiry excludes the hotspot for 15 minutes and routes to another.
+- [ ] With no order marked, verify 5-minute expiry excludes the hotspot for 5 minutes and routes to another.
 - [ ] Tap **تبديل التجمع** and verify the current hotspot is excluded for 10 minutes and a new route is selected.
 - [ ] Tap **وصلني طلب** and verify route lines, destination card, and hotspot markers disappear; waiting and hotspot switching remain paused.
 - [ ] Share a real HungerStation destination URL while an order is active; verify the app appears in Android share/open-with options, resolves the destination, and draws an in-app route.
