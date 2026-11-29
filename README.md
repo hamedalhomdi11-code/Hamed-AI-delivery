@@ -5,12 +5,15 @@ Independent courier navigation and restaurant-cluster discovery app. This codeba
 ## Current rebuild architecture
 
 - Native Android / Kotlin / Jetpack Compose UI with a navy-blue-cyan visual system based on the supplied app emblem.
-- MapLibre Native map rendered inside the app. The driver does not need to open a separate maps app.
+- MapLibre Native dark map rendered inside the app. The driver does not need to open a separate maps app.
 - Riyadh food-place ingestion from OpenStreetMap Overpass: restaurants, fast food, cafes and food courts within a Riyadh metro bounding area.
 - SQLite local cache for downloaded food-place records.
 - A lightweight clustering engine groups nearby food places and ranks clusters using place density and distance from the driver's current location.
 - Automatic destination selection with a score hysteresis; manual destination selection; 20-minute manual override; 30-minute temporary exclusion; automatic reevaluation is rate-limited to avoid rapid destination oscillation.
-- Foreground location tracking, driver marker, map camera follow, in-app road route display, and separate completed (cyan) / remaining (blue) route strokes.
+- Persistent Android location foreground service with a visible notification; tracking continues after the activity moves to the background until the driver stops it.
+- Driver marker, map camera follow, in-app road route display, and separate completed (cyan) / remaining (blue) route strokes.
+- Arabic spoken maneuver prompts from route steps, approximate remaining distance/ETA, and automatic recalculation after repeated off-route readings.
+- Wi-Fi-only offline map-area download around the driver, using a small zoom-bounded region and visible progress.
 - Route distance and approximate remaining distance/time derived from route geometry.
 - Unit tests for clustering, exclusion, route distance and route-progress indexing.
 
