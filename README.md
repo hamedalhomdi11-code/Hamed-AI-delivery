@@ -13,6 +13,8 @@ gradle assembleDebug
 ```
 APK output: `android/app/build/outputs/apk/debug/app-debug.apk`.
 
+GitHub Actions runs `testDebugUnitTest` and `assembleDebug` on every push to `main`, then publishes the debug APK as the `hamed-ai-delivery-debug` workflow artifact.
+
 ## Architecture
 - Native Android client: Kotlin + Jetpack Compose.
 - Platform capabilities behind dedicated interfaces.
