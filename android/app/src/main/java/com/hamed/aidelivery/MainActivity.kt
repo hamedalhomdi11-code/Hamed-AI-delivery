@@ -316,7 +316,7 @@ private fun HamedDriverApp() {
     MaterialTheme(colorScheme=darkColorScheme(primary=Cyan,background=Night,surface=Deep,onPrimary=Night,onBackground=White,onSurface=White)) {
         Box(Modifier.fillMaxSize().background(Night)) {
             Column(Modifier.fillMaxSize()) {
-                HeaderBar(status,places.size)
+                HeaderBar(status,places.size,neighborhoods.size)
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     val mapView= remember { MapView(context).apply { onCreate(Bundle()) } }
                     AndroidView(factory={ mapView },modifier=Modifier.fillMaxSize(),update={})
@@ -411,7 +411,7 @@ private fun HamedDriverApp() {
     }
 }
 
-@Composable private fun HeaderBar(status:String,places:Int) {
+@Composable private fun HeaderBar(status:String,places:Int,neighborhoods:Int) {
     Row(Modifier.fillMaxWidth().background(Brush.horizontalGradient(listOf(Night,Deep,Color(0xFF063C82)))).padding(horizontal=17.dp,vertical=12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
         Column {
             Text("HAMED",color=Cyan,fontSize=10.sp,fontWeight=FontWeight.ExtraBold,letterSpacing=3.sp)
