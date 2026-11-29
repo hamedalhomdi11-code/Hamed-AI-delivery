@@ -1,23 +1,37 @@
-# Test plan
+# Test and acceptance plan
 
-## Current foundation checks
-- [ ] Gradle configuration resolves with the pinned Android Gradle Plugin and Kotlin versions.
-- [ ] Debug APK assembles in GitHub Actions.
+## CI checks
+
+- [x] Gradle configuration resolves with pinned Android Gradle Plugin and Kotlin versions.
+- [x] `testDebugUnitTest` and `assembleDebug` complete successfully in GitHub Actions.
+- [x] Debug APK is uploaded as a workflow artifact.
+- [x] Unit tests cover shift-duration formatting and earnings-input sanitization.
+
+## Android device acceptance (not yet completed)
+
 - [ ] APK installs and launches on Android 8.0+.
-- [ ] RTL layout is correct on Arabic locale.
-- [ ] Navigation buttons switch sections without crashes.
-- [ ] Launcher icon appears in app drawer and launcher.
-
-## Device acceptance before adding live tracking
-- [x] Permission prompts are triggered only after the driver taps the location action.
-- [ ] Permission prompts explain purpose before requesting access.
+- [ ] Arabic RTL layout is correct on a physical Android device.
+- [ ] Bottom navigation switches sections without crashes.
+- [ ] Independent launcher icon appears correctly on the device.
+- [ ] Screen remains awake while the app is foregrounded and releases the keep-screen-on flag after leaving the app.
+- [ ] Location permission is requested only after the driver taps the location action.
 - [ ] Location collection is off by default.
-- [x] Foreground location updates can be started by the driver.
-- [x] Foreground location updates can be stopped with an in-app control.
-- [ ] Active tracking has a persistent notification.
-- [ ] Battery and background restrictions are tested on multiple OEM devices.
+- [ ] Granting permission starts location updates; denying permission leaves tracking off.
+- [ ] Location updates continue when switching between app tabs.
+- [ ] Manual stop and app-background stop both release location updates.
+- [ ] Battery use and GPS stability are measured on multiple OEM devices.
 
-## Data integrity
-- [ ] Offline and stale states are visually distinct.
-- [ ] Server data is validated and timestamps are displayed.
-- [ ] No demo values are presented as live delivery data.
+## Data integrity and privacy
+
+- [x] Shift timer, completed-delivery count, and manually entered earnings are stored locally.
+- [x] Offline driver guidance is labelled as static guidance, not a connected AI service.
+- [x] No demo order, route, or earnings values are presented as live data.
+- [ ] Verify persistence after force-stop and device restart.
+- [ ] Review backup, export, and deletion behaviour before release.
+
+## Release blockers
+
+- Live delivery data provider and authenticated backend are not connected.
+- Embedded navigation and route deviation detection are not implemented.
+- Background location service is not implemented.
+- Production signing, privacy review, and physical-device acceptance remain outstanding.
