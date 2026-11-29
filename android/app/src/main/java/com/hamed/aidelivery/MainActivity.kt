@@ -1,8 +1,17 @@
 package com.hamed.aidelivery
 
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.pm.PackageManager
+import android.location.LocationListener
+import android.location.LocationManager
 import android.os.Bundle
+import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -27,17 +36,20 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -127,6 +139,52 @@ private fun Header() {
 
 @Composable
 private fun HomeScreen(onOpenTasks: () -> Unit) {
+    val context = LocalContext.current
+    val locationManager = remember { context.getSystemService(Context.LOCATION_SERVICE) as LocationManager }
+    var locationStatus by remember { mutableStateOf("لم يبدأ تتبع الموقع") }
+    var permissionGranted by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+                ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        )
+    }
+    val locationListener = remember {
+        LocationListener { location ->
+            locationStatus = String.format(
+                java.util.Locale.US, "%.5f, %.5f · دقة %.0f م",
+                location.latitude, location.longitude, location.accuracy
+            )
+        }
+    }
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        permissionGranted = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        if (!permissionGranted) locationStatus = "لم يتم منح إذن الموقع"
+    }
+    DisposableEffect(locationManager) {
+        onDispose { locationManager.removeUpdates(locationListener) }
+    }
+    @SuppressLint("MissingPermission")
+    fun startLocationUpdates() {
+        if (!permissionGranted) return
+        val provider = when {
+            locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER) -> LocationManager.GPS_PROVIDER
+            locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER) -> LocationManager.NETWORK_PROVIDER
+            else -> null
+        }
+        if (provider == null) {
+            locationStatus = "خدمات الموقع معطلة في الجهاز"
+            return
+        }
+        try {
+            locationManager.requestLocationUpdates(provider, 5000L, 10f, locationListener, Looper.getMainLooper())
+            locationStatus = "جارٍ انتظار قراءة الموقع..."
+        } catch (_: SecurityException) {
+            locationStatus = "تعذر الوصول إلى الموقع؛ تحقق من الأذونات"
+        }
+    }
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(24.dp)) {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -144,7 +202,23 @@ private fun HomeScreen(onOpenTasks: () -> Unit) {
             }
         }
         Text("حالة الخدمات", fontSize = 17.sp, fontWeight = FontWeight.Bold)
-        StatusRow("الموقع الجغرافي", "غير متصل", "لم يبدأ تتبع الموقع")
+        Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(17.dp)) {
+            Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                Text("الموقع الجغرافي", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                Text(locationStatus, color = Muted, fontSize = 12.sp)
+                Button(
+                    onClick = {
+                        if (permissionGranted) startLocationUpdates()
+                        else permissionLauncher.launch(arrayOf(
+                            Manifest.permission.ACCESS_FINE_LOCATION,
+                            Manifest.permission.ACCESS_COARSE_LOCATION
+                        ))
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = Ink)
+                ) { Text(if (permissionGranted) "بدء تحديث الموقع أثناء استخدام التطبيق" else "السماح بالموقع وبدء التحديث") }
+            }
+        }
         StatusRow("الطلبات", "غير متصل", "لا يوجد مصدر طلبات مربوط")
         StatusRow("المساعد الذكي", "غير متصل", "ينتظر إعداد خدمة الذكاء")
         Spacer(Modifier.weight(1f))
