@@ -309,7 +309,7 @@ private fun HamedDriverApp() {
                 }
             } else if(distanceToTarget>220.0) targetArrivalAt=0L
         }
-        if(t!=null && route==null && !busy && DriverLocation.tracking) requestRoute(t)
+        target?.let { active -> if(route==null && !busy && DriverLocation.tracking) requestRoute(active) }
     }
 
     MaterialTheme(colorScheme=darkColorScheme(primary=Cyan,background=Night,surface=Deep,onPrimary=Night,onBackground=White,onSurface=White)) {
