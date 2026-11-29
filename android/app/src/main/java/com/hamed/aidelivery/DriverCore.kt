@@ -14,15 +14,15 @@ import kotlin.math.*
 
 data class FoodPlace(val id:String,val name:String,val latitude:Double,val longitude:Double,val kind:String,val cuisine:String="",val openingHours:String="",val deliveryCapable:Boolean=false,val takeawayCapable:Boolean=false)
 data class RiyadhNeighborhood(val id:String,val name:String,val latitude:Double,val longitude:Double,val kind:String)
-data class RestaurantCluster(val id:String,val latitude:Double,val longitude:Double,val places:List<FoodPlace>,val score:Double,val neighborhood:String="",val radiusMeters:Double=0.0) {
+data class RestaurantCluster(val id:String,val latitude:Double,val longitude:Double,val places:List<FoodPlace>,val score:Double,val neighborhood:String="",val radiusMeters:Double=0.0,val clusterName:String="") {
     val count:Int get()=places.size
-    val label:String get()=neighborhood.ifBlank { places.firstOrNull()?.name?.let { "$it + ${count-1}" } ?: "تجمع مطاعم" }
+    val label:String get()=clusterName.ifBlank { neighborhood.ifBlank { places.firstOrNull()?.name?.let { "$it + ${count-1}" } ?: "تجمع مطاعم" } }
 }
 data class RouteInstruction(val text:String,val latitude:Double,val longitude:Double,val atRouteIndex:Int)
 data class RoutePlan(val coordinates: List<Pair<Double, Double>>,val distanceMeters: Double,val durationSeconds: Double,val instructions:List<RouteInstruction> = emptyList())
 
 data class RiyadhDatabaseStats(val totalRecords:Int,val activePlaces:Int,val restaurants:Int,val restaurantClusters:Int,val compactHotspots:Int,val districts:Int)
-private data class RiyadhClusterMeta(val latitude:Double,val longitude:Double,val radius:Double,val district:String)
+private data class RiyadhClusterMeta(val latitude:Double,val longitude:Double,val radius:Double,val district:String,val name:String)
 
 object DriverDatabase {
     private const val DB_ASSET="hamed_smart_delivery_riyadh.sqlite.gz"
@@ -73,7 +73,7 @@ object DriverDatabase {
         val db=master ?: return emptyList()
         val grouped=LinkedHashMap<String,MutableList<FoodPlace>>()
         val metadata=HashMap<String,RiyadhClusterMeta>()
-        val sql="""SELECT c.cluster_id,c.center_latitude,c.center_longitude,c.radius_m,c.district,
+        val sql="""SELECT c.cluster_id,c.center_latitude,c.center_longitude,c.radius_m,c.district,c.name,
                     p.id,COALESCE(p.name_ar,p.name),p.latitude,p.longitude,p.category
                    FROM food_density_clusters_v3 c
                    JOIN food_density_cluster_members_v3 m ON m.cluster_id=c.cluster_id
@@ -84,7 +84,7 @@ object DriverDatabase {
             while(c.moveToNext()) {
                 val id=c.getString(0)
                 if(id in excluded) continue
-                if(!metadata.containsKey(id)) metadata[id]=RiyadhClusterMeta(c.getDouble(1),c.getDouble(2),c.getDouble(3),c.getString(4).orEmpty())
+                if(!metadata.containsKey(id)) metadata[id]=RiyadhClusterMeta(c.getDouble(1),c.getDouble(2),c.getDouble(3),c.getString(4).orEmpty(),c.getString(5).orEmpty())
                 grouped.getOrPut(id){mutableListOf()}.add(FoodPlace(c.getString(5),c.getString(6),c.getDouble(7),c.getDouble(8),c.getString(9)))
             }
         }
@@ -97,7 +97,7 @@ object DriverDatabase {
             val compactness=1.0/(1.0+(radius/180.0).coerceAtLeast(0.0))
             val density=members.size.toDouble()
             val score=(density*100.0*compactness)/(1.0+distance/1800.0)
-            RestaurantCluster(id,lat,lon,members,score,row.district,radius)
+            RestaurantCluster(id,lat,lon,members,score,row.district,radius,row.name)
         }.sortedByDescending { it.score }
     }
     private fun readStats(db:SQLiteDatabase):RiyadhDatabaseStats {
