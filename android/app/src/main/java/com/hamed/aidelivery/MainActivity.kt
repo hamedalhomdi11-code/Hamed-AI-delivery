@@ -629,23 +629,36 @@ private fun addMapLayers(style:Style) {
     style.addLayer(LineLayer("hamed-route-left","hamed-left").withProperties(lineColor("#087BFF"),lineWidth(6f),lineCap("round"),lineJoin("round")))
     style.addLayer(LineLayer("hamed-route-done","hamed-done").withProperties(lineColor("#18E6FF"),lineWidth(6f),lineCap("round"),lineJoin("round")))
     style.addLayer(CircleLayer("hamed-user-halo","hamed-user").withProperties(circleRadius(15f),circleColor("#18E6FF"),circleOpacity(.22f)))
-    style.addLayer(CircleLayer("hamed-user-dot","hamed-user").withProperties(circleRadius(7f),circleColor("#FFFFFF"),circleStrokeColor("#087BFF"),circleStrokeWidth(4f)))
+    style.addLayer(SymbolLayer("hamed-user-arrow","hamed-user").withProperties(
+        textField("▲"),textSize(29f),textColor("#087BFF"),textHaloColor("#FFFFFF"),textHaloWidth(2.5f),
+        textRotate(Expression.get("bearing")),textRotationAlignment("map"),textAllowOverlap(true)
+    ))
 }
 
-private fun updateClusterSource(map:MapLibreMap,clusters:List<RestaurantCluster>) {
+private fun updateClusterSource(map:MapLibreMap,clusters:List<RestaurantCluster>,location:Location?,radiusMeters:Double=3000.0) {
     val features=JSONArray()
-    clusters.forEach { c ->
-        val f=JSONObject().put("type","Feature").put("geometry",JSONObject().put("type","Point").put("coordinates",JSONArray().put(c.longitude).put(c.latitude)))
-            .put("properties",JSONObject().put("id",c.id).put("count",c.count))
-        features.put(f)
-    }
+    if(location!=null) clusters.asSequence()
+        .filter { ClusterEngine.distance(location.latitude,location.longitude,it.latitude,it.longitude)<=radiusMeters }
+        .forEach { c ->
+            val f=JSONObject().put("type","Feature").put("geometry",JSONObject().put("type","Point").put("coordinates",JSONArray().put(c.longitude).put(c.latitude)))
+                .put("properties",JSONObject().put("id",c.id).put("count",c.count))
+            features.put(f)
+        }
     map.style?.getSourceAs<GeoJsonSource>("hamed-clusters")?.setGeoJson(JSONObject().put("type","FeatureCollection").put("features",features).toString())
 }
 
-private fun updateUserSource(map:MapLibreMap,location:Location?) {
+private fun updateUserSource(map:MapLibreMap,location:Location?,heading:Float=0f) {
     val features=JSONArray()
-    if(location!=null) features.put(JSONObject().put("type","Feature").put("geometry",JSONObject().put("type","Point").put("coordinates",JSONArray().put(location.longitude).put(location.latitude))).put("properties",JSONObject()))
+    if(location!=null) features.put(JSONObject().put("type","Feature")
+        .put("geometry",JSONObject().put("type","Point").put("coordinates",JSONArray().put(location.longitude).put(location.latitude)))
+        .put("properties",JSONObject().put("bearing",heading)))
     map.style?.getSourceAs<GeoJsonSource>("hamed-user")?.setGeoJson(JSONObject().put("type","FeatureCollection").put("features",features).toString())
+}
+
+private fun clearRouteSources(map:MapLibreMap) {
+    val empty="""{"type":"FeatureCollection","features":[]}"""
+    map.style?.getSourceAs<GeoJsonSource>("hamed-done")?.setGeoJson(empty)
+    map.style?.getSourceAs<GeoJsonSource>("hamed-left")?.setGeoJson(empty)
 }
 
 private fun updateRouteSources(map:MapLibreMap,route:RoutePlan,index:Int) {
