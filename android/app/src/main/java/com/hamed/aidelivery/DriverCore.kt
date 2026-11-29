@@ -164,6 +164,8 @@ object CourierRules {
         !orderActive && arrivalAt>0L && now-arrivalAt>=WAIT_WITHOUT_ORDER_MS
     fun exclusionUntil(now:Long,manual:Boolean):Long =
         now+if(manual) MANUAL_EXCLUSION_MS else AUTOMATIC_EXCLUSION_MS
+    fun arrivalRadiusMeters(clusterRadiusMeters:Double):Double = maxOf(ARRIVAL_RADIUS_METERS,minOf(350.0,clusterRadiusMeters.coerceAtLeast(0.0)*0.65))
+    fun resetRadiusMeters(clusterRadiusMeters:Double):Double = arrivalRadiusMeters(clusterRadiusMeters)+100.0
     fun hotspotScore(count:Int,radiusMeters:Double,distanceMeters:Double):Double {
         if(count<=0) return 0.0
         val density=ln(count.toDouble()+1.0)
