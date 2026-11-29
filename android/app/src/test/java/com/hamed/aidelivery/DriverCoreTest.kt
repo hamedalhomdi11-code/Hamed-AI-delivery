@@ -132,6 +132,13 @@ class DriverCoreTest {
         assertEquals(46.6753,point?.second ?: 0.0,0.00001)
     }
 
+    @Test fun routeMarkerProjectionSnapsExactlyToThePolyline() {
+        val route=listOf(24.0 to 46.0,24.01 to 46.0,24.02 to 46.0)
+        val point=nearestRoutePoint(route,24.008,46.001,0)
+        assertEquals(24.008,point.first,0.000001)
+        assertEquals(46.0,point.second,0.000001)
+    }
+
     @Test fun routeMatchingUsesSegmentProjectionAndKeepsForwardProgress() {
         val route=listOf(24.0 to 46.0,24.01 to 46.0,24.02 to 46.0,24.03 to 46.0)
         val onSegment=nearestRouteIndex(route,24.015,46.0001,1)
