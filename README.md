@@ -1,27 +1,28 @@
 # Hamed AI Delivery
 
-An independent Android-first delivery companion for drivers. This repository is separate from Hamed Smart Delivery.
+An independent Android-first driver companion. This repository is separate from Hamed Smart Delivery.
 
-## Product direction
-- Arabic-first, RTL driver experience.
-- Fast, low-distraction shift dashboard.
-- Reliable location tracking with explicit foreground-service controls and visible permission state.
-- Offline-first local data and resilient synchronization.
-- Route awareness and safety-focused alerts.
-- AI assistance that explains recommendations; it never silently takes safety-critical actions.
-
-## Technology
-- Android app: Kotlin, Jetpack Compose, AndroidX.
-- Local persistence: Room/SQLite (introduced with the data layer).
-- Background location: Android foreground service, only while the driver explicitly starts an eligible tracking session and grants permissions.
-- Backend/AI: isolated HTTPS API; no secrets embedded in the APK.
-- C++, Lua, and Python are not added without measured benefit.
+## Project status
+The Android app foundation is under development. The current UI is a local prototype; live orders, GPS tracking, routing, backend connectivity, and AI recommendations are not yet implemented. The app must never present placeholder values as live operational data.
 
 ## Build
-The Android project lives in `android/`. CI builds a debug APK on pushes and pull requests.
+Requirements: JDK 17, Android SDK Platform 35, Android Gradle Plugin 8.7.3, Gradle 8.9.
+```bash
+cd android
+gradle assembleDebug
+```
+APK output: `android/app/build/outputs/apk/debug/app-debug.apk`.
 
-## Quality gates
-Unit tests, lint, reproducible CI build, permission review, offline behavior, battery profiling, and real-device GPS testing are required before calling a release ready.
+## Architecture
+- Native Android client: Kotlin + Jetpack Compose.
+- Platform capabilities behind dedicated interfaces.
+- Routing/geospatial processing optimized only after profiling.
+- Backend and AI services independently deployable; no secrets embedded in the APK.
+- Local persistence: Room/SQLite with explicit offline and sync states.
 
-## Status
-Foundation repository initialized. This is not yet a release APK; see `docs/ROADMAP.md` and CI runs for verified progress.
+## Engineering rules
+1. No fake live GPS, order, route, or AI data.
+2. Request sensitive permissions only when the user starts the feature, with a clear rationale.
+3. Background location requires a compliant foreground service and persistent notification.
+4. Every feature needs tests and documented offline/error states.
+5. Keep this repository and signing credentials separate from other projects.
