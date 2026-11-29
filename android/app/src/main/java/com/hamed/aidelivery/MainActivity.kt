@@ -72,10 +72,12 @@ private enum class Destination(val title: String, val symbol: String) {
 
 @Composable
 private fun HamedApp() {
+    val context = LocalContext.current
+    val preferences = remember { context.getSharedPreferences("hamed_ai_delivery_settings", Context.MODE_PRIVATE) }
     var destination by remember { mutableStateOf(Destination.HOME) }
-    var soundEnabled by remember { mutableStateOf(true) }
-    var vibrationEnabled by remember { mutableStateOf(true) }
-    var routeAlertsEnabled by remember { mutableStateOf(true) }
+    var soundEnabled by remember { mutableStateOf(preferences.getBoolean("sound_enabled", true)) }
+    var vibrationEnabled by remember { mutableStateOf(preferences.getBoolean("vibration_enabled", true)) }
+    var routeAlertsEnabled by remember { mutableStateOf(preferences.getBoolean("route_alerts_enabled", true)) }
 
     MaterialTheme(colorScheme = darkColorScheme(
         primary = Mint,
@@ -110,9 +112,18 @@ private fun HamedApp() {
                     Destination.TASKS -> TasksScreen()
                     Destination.ASSISTANT -> AssistantScreen()
                     Destination.SETTINGS -> SettingsScreen(
-                        soundEnabled, { soundEnabled = it },
-                        vibrationEnabled, { vibrationEnabled = it },
-                        routeAlertsEnabled, { routeAlertsEnabled = it }
+                        soundEnabled, {
+                            soundEnabled = it
+                            preferences.edit().putBoolean("sound_enabled", it).apply()
+                        },
+                        vibrationEnabled, {
+                            vibrationEnabled = it
+                            preferences.edit().putBoolean("vibration_enabled", it).apply()
+                        },
+                        routeAlertsEnabled, {
+                            routeAlertsEnabled = it
+                            preferences.edit().putBoolean("route_alerts_enabled", it).apply()
+                        }
                     )
                 }
             }
@@ -300,7 +311,7 @@ private fun SettingsScreen(
         SettingSwitch("التنبيهات الصوتية", "تشغيل الصوت عند توفر تنبيهات مدعومة", soundEnabled, onSoundChange)
         SettingSwitch("الاهتزاز", "السماح بالاهتزاز مع التنبيهات", vibrationEnabled, onVibrationChange)
         SettingSwitch("تنبيهات تغيّر المسار", "إعداد مبدئي؛ يتطلب ربط خدمة الملاحة", routeAlertsEnabled, onRouteAlertsChange)
-        Text("هذه التفضيلات محلية مؤقتاً، ولم تُربط بعد بخدمة التنبيهات.", color = Muted, fontSize = 11.sp)
+        Text("تُحفظ التفضيلات على هذا الجهاز. تفعيل التنبيهات الفعلية مرتبط بإكمال خدمات الملاحة والتنبيه.", color = Muted, fontSize = 11.sp)
     }
 }
 
