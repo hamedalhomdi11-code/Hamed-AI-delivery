@@ -95,4 +95,11 @@ class DriverCoreTest {
         assertTrue(dense>sparse)
     }
 
+    @Test fun arrivalRadiusExpandsForLargeRestaurantHotspots() {
+        assertEquals(120.0,CourierRules.arrivalRadiusMeters(80.0),0.01)
+        assertTrue(CourierRules.arrivalRadiusMeters(600.0)>CourierRules.arrivalRadiusMeters(80.0))
+        assertTrue(CourierRules.arrivalRadiusMeters(900.0)<=350.0)
+        assertTrue(CourierRules.resetRadiusMeters(600.0)>CourierRules.arrivalRadiusMeters(600.0))
+    }
+
 }
