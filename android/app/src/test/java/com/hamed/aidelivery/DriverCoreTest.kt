@@ -83,4 +83,16 @@ class DriverCoreTest {
         assertTrue(CourierRules.ARRIVAL_RESET_RADIUS_METERS>CourierRules.ARRIVAL_RADIUS_METERS)
     }
 
+    @Test fun nearbyUsefulHotspotCanOutrankFartherDenseHotspot() {
+        val nearby=CourierRules.hotspotScore(6,80.0,300.0)
+        val far=CourierRules.hotspotScore(50,600.0,8000.0)
+        assertTrue(nearby>far)
+    }
+
+    @Test fun denserCompactHotspotWinsAtEqualDistance() {
+        val dense=CourierRules.hotspotScore(30,80.0,800.0)
+        val sparse=CourierRules.hotspotScore(4,80.0,800.0)
+        assertTrue(dense>sparse)
+    }
+
 }
