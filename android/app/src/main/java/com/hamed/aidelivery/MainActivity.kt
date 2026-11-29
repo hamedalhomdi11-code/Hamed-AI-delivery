@@ -3,10 +3,12 @@ package com.hamed.aidelivery
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Bundle
+import android.net.Uri
 import android.os.Looper
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -401,6 +403,9 @@ internal fun sanitizeEarningsInput(value: String): String = value.filter { it.is
 
 @Composable
 private fun AssistantScreen() {
+    val context = LocalContext.current
+    var destination by remember { mutableStateOf("") }
+    var navigationMessage by remember { mutableStateOf("") }
     var selectedTip by remember { mutableStateOf(0) }
     val tips = listOf(
         "قبل الانطلاق" to "تأكد من تثبيت الهاتف، وشحنه، ووضوح الرؤية. اضبط وجهتك قبل التحرك ولا تكتب أثناء القيادة.",
@@ -410,7 +415,45 @@ private fun AssistantScreen() {
     )
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text("مساعد السائق", fontSize = 21.sp, fontWeight = FontWeight.Bold)
-        Text("إرشادات سريعة تعمل دون اتصال بالإنترنت", color = Muted, fontSize = 12.sp)
+        Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(20.dp)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("انتقل إلى وجهتك", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                OutlinedTextField(
+                    value = destination,
+                    onValueChange = { destination = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("اسم المكان أو العنوان") },
+                    singleLine = true
+                )
+                Button(
+                    onClick = {
+                        if (destination.isBlank()) {
+                            navigationMessage = "اكتب الوجهة أولاً"
+                        } else {
+                            val encoded = Uri.encode(destination.trim())
+                            try {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=$encoded")))
+                                navigationMessage = "تم فتح تطبيق الملاحة"
+                            } catch (_: Exception) {
+                                try {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=$encoded")))
+                                    navigationMessage = "تم فتح تطبيق الخرائط المتاح"
+                                } catch (_: Exception) {
+                                    navigationMessage = "لم يتم العثور على تطبيق خرائط في الجهاز"
+                                }
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = Ink)
+                ) { Text("فتح الملاحة", fontWeight = FontWeight.Bold) }
+                if (navigationMessage.isNotBlank()) {
+                    Text(navigationMessage, color = Muted, fontSize = 11.sp)
+                }
+                Text("تُفتح الملاحة في تطبيق الخرائط المثبت على جهازك؛ يلزم اتصال وبيانات خرائط من مزودها.", color = Muted, fontSize = 11.sp)
+            }
+        }
+        Text("إرشادات سريعة دون إنترنت", color = Muted, fontSize = 12.sp)
         tips.forEachIndexed { index, item ->
             Button(
                 onClick = { selectedTip = index },
