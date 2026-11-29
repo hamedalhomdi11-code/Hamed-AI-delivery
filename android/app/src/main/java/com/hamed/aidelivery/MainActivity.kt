@@ -100,7 +100,7 @@ private object DriverLocation {
             else -> null
         }
         if (provider == null) { message="فعّل خدمة الموقع في الجهاز"; return }
-        val callback = LocationListener { loc -> current=loc; message="دقة الموقع ±\${loc.accuracy.toInt()} م" }
+        val callback = LocationListener { loc -> current=loc; message="دقة الموقع ±${loc.accuracy.toInt()} م" }
         try {
             lm.requestLocationUpdates(provider,3000L,5f,callback,Looper.getMainLooper())
             manager=lm; listener=callback; tracking=true; message="جارٍ تحديد موقعك..."
@@ -125,7 +125,7 @@ private fun HamedDriverApp() {
     var route by remember { mutableStateOf<RoutePlan?>(null) }
     var routeIndex by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
-    var status by remember { mutableStateOf(if(places.isEmpty()) "قاعدة الرياض جاهزة للتنزيل" else "تم تحميل \${places.size} موقعاً من الذاكرة") }
+    var status by remember { mutableStateOf(if(places.isEmpty()) "قاعدة الرياض جاهزة للتنزيل" else "تم تحميل ${places.size} موقعاً من الذاكرة") }
     var error by remember { mutableStateOf<String?>(null) }
     var search by remember { mutableStateOf("") }
     var autoMode by remember { mutableStateOf(prefs.getBoolean("auto_mode",true)) }
@@ -238,7 +238,7 @@ private fun HamedDriverApp() {
                     onRefresh={
                         busy=true;error=null
                         scope.launch {
-                            try { val fresh=RiyadhFoodSource.refresh();places=fresh;status="تم تحديث قاعدة الرياض: \${fresh.size} موقع";recalculate() }
+                            try { val fresh=RiyadhFoodSource.refresh();places=fresh;status="تم تحديث قاعدة الرياض: ${fresh.size} موقع";recalculate() }
                             catch(e:Exception){error=e.message ?: "تعذر تحديث بيانات المطاعم";status="تعذر التحديث؛ نحتفظ بالبيانات المحفوظة"}
                             finally {busy=false}
                         }
@@ -253,7 +253,7 @@ private fun HamedDriverApp() {
                         Column(Modifier.padding(18.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                             Text("مستكشف تجمعات الرياض",fontSize=20.sp,fontWeight=FontWeight.Bold,color=White)
                             OutlinedTextField(value=search,onValueChange={search=it},modifier=Modifier.fillMaxWidth(),singleLine=true,placeholder={Text("ابحث عن حي أو مطعم أو تجمع")})
-                            Text("\${clusters.size} تجمع مكتشف · \${places.size} موقع مطعم محفوظ",color=Cyan,fontSize=12.sp)
+                            Text("${clusters.size} تجمع مكتشف · ${places.size} موقع مطعم محفوظ",color=Cyan,fontSize=12.sp)
                             LazyColumn(verticalArrangement=Arrangement.spacedBy(8.dp)) {
                                 items(clusters.filter { search.isBlank() || it.places.any { p -> p.name.contains(search,true) } || it.label.contains(search,true) }.take(100),key={it.id}) { c ->
                                     ClusterRow(c,DriverLocation.current?.let { ClusterEngine.distance(it.latitude,it.longitude,c.latitude,c.longitude) } ?: 0.0,onClick={
@@ -315,7 +315,7 @@ private fun HamedDriverApp() {
                 Text("سيتم ترتيب التجمعات بحسب الكثافة والمسافة، وليس المسافة وحدها.",color=Soft,fontSize=10.sp)
             } else {
                 Text(target.label,color=White,fontSize=17.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
-                Text("\${target.count} مطعماً ضمن نطاق التجمع · \${count} تجمع متاح",color=Soft,fontSize=11.sp)
+                Text("${target.count} مطعماً ضمن نطاق التجمع · ${count} تجمع متاح",color=Soft,fontSize=11.sp)
                 Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                     Button(onClick=onNavigate,modifier=Modifier.weight(1f),colors=ButtonDefaults.buttonColors(containerColor=Blue,contentColor=White),shape=RoundedCornerShape(13.dp)){Text("ابدأ التوجيه")}
                     OutlinedButton(onClick=onExclude,shape=RoundedCornerShape(13.dp),colors=ButtonDefaults.outlinedButtonColors(contentColor=Cyan)){Text("استبعاد")}
@@ -330,12 +330,12 @@ private fun HamedDriverApp() {
     Surface(color=Color(0xEE06132E),shape=RoundedCornerShape(18.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Cyan.copy(alpha=.65f))) {
         Column(Modifier.fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(7.dp)) {
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
-                Text("ملاحة حية إلى \${target.label}",color=White,fontWeight=FontWeight.Bold,fontSize=12.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+                Text("ملاحة حية إلى ${target.label}",color=White,fontWeight=FontWeight.Bold,fontSize=12.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
                 TextButton(onClick=onStop,contentPadding=PaddingValues(0.dp)){Text("إنهاء",color=Cyan,fontSize=11.sp)}
             }
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
-                Text("المسار الكلي: \${formatDistance(route.distanceMeters)}",color=Soft,fontSize=10.sp)
-                Text("متبقي تقريبي: \${formatDistance(route.distanceMeters*left/route.coordinates.size)}",color=Cyan,fontSize=10.sp)
+                Text("المسار الكلي: ${formatDistance(route.distanceMeters)}",color=Soft,fontSize=10.sp)
+                Text("متبقي تقريبي: ${formatDistance(route.distanceMeters*left/route.coordinates.size)}",color=Cyan,fontSize=10.sp)
                 Text(formatDuration(route.durationSeconds*left/route.coordinates.size),color=Lime,fontSize=10.sp)
             }
             val progress=animateFloatAsState((index.toFloat()/route.coordinates.size).coerceIn(0f,1f),label="route-progress")
@@ -367,7 +367,7 @@ private fun HamedDriverApp() {
         Row(Modifier.fillMaxWidth().padding(10.dp),verticalAlignment=Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(c.label,color=White,fontWeight=FontWeight.Bold,fontSize=12.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
-                Text("\${c.count} موقع مطعم · \${formatDistance(distance)} منك",color=Soft,fontSize=10.sp)
+                Text("${c.count} موقع مطعم · ${formatDistance(distance)} منك",color=Soft,fontSize=10.sp)
             }
             TextButton(onClick=onClick){Text("اختر",color=Cyan)}
             TextButton(onClick=onExclude){Text("استبعاد",color=Soft,fontSize=10.sp)}
