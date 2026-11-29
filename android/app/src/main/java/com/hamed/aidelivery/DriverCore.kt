@@ -29,6 +29,7 @@ object DriverDatabase {
     private const val HASH_ASSET="hamed_smart_delivery_riyadh.sqlite.gz.sha256"
     private const val DB_FILE="hamed_riyadh_authoritative.sqlite"
     @Volatile private var master:SQLiteDatabase?=null
+    @Volatile private var cachedClusters:List<RestaurantCluster> = emptyList()
     @Volatile private var stats=RiyadhDatabaseStats(0,0,0,0,0,0)
 
     @Synchronized fun init(context:Context) {
@@ -49,6 +50,7 @@ object DriverDatabase {
         }
         master=SQLiteDatabase.openDatabase(file.absolutePath,null,SQLiteDatabase.OPEN_READONLY)
         stats=readStats(master!!)
+        cachedClusters=loadRestaurantClusters(master!!)
     }
 
     fun stats():RiyadhDatabaseStats=stats
@@ -69,7 +71,14 @@ object DriverDatabase {
         return result
     }
     fun restaurantClusters(originLat:Double,originLon:Double,excluded:Set<String>):List<RestaurantCluster> {
-        val db=master ?: return emptyList()
+        return cachedClusters.asSequence().filter { it.id !in excluded }.map { cluster ->
+            val distance=ClusterEngine.distance(originLat,originLon,cluster.latitude,cluster.longitude)
+            val compactness=1.0/(1.0+(cluster.radiusMeters/180.0).coerceAtLeast(0.0))
+            val score=(cluster.count.toDouble()*100.0*compactness)/(1.0+distance/1800.0)
+            cluster.copy(score=score)
+        }.sortedByDescending { it.score }.toList()
+    }
+    private fun loadRestaurantClusters(db:SQLiteDatabase):List<RestaurantCluster> {
         val grouped=LinkedHashMap<String,MutableList<FoodPlace>>()
         val metadata=HashMap<String,RiyadhClusterMeta>()
         val sql="""SELECT c.cluster_id,c.center_latitude,c.center_longitude,c.radius_m,c.district,c.name,
@@ -82,22 +91,14 @@ object DriverDatabase {
         db.rawQuery(sql,null).use { c ->
             while(c.moveToNext()) {
                 val id=c.getString(0)
-                if(id in excluded) continue
                 if(!metadata.containsKey(id)) metadata[id]=RiyadhClusterMeta(c.getDouble(1),c.getDouble(2),c.getDouble(3),c.getString(4).orEmpty(),c.getString(5).orEmpty())
                 grouped.getOrPut(id){mutableListOf()}.add(FoodPlace(c.getString(6),c.getString(7),c.getDouble(8),c.getDouble(9),c.getString(10)))
             }
         }
         return grouped.mapNotNull { (id,members) ->
             val row=metadata[id] ?: return@mapNotNull null
-            val lat=row.latitude
-            val lon=row.longitude
-            val radius=row.radius
-            val distance=ClusterEngine.distance(originLat,originLon,lat,lon)
-            val compactness=1.0/(1.0+(radius/180.0).coerceAtLeast(0.0))
-            val density=members.size.toDouble()
-            val score=(density*100.0*compactness)/(1.0+distance/1800.0)
-            RestaurantCluster(id,lat,lon,members,score,row.district,radius,row.name)
-        }.sortedByDescending { it.score }
+            RestaurantCluster(id,row.latitude,row.longitude,members,0.0,row.district,row.radius,row.name)
+        }
     }
     private fun readStats(db:SQLiteDatabase):RiyadhDatabaseStats {
         fun count(sql:String)=db.rawQuery(sql,null).use { if(it.moveToFirst()) it.getInt(0) else 0 }
