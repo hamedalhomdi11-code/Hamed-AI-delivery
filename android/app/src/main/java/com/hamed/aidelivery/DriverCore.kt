@@ -15,7 +15,7 @@ import kotlin.math.*
 data class FoodPlace(val id: String,val name: String,val latitude: Double,val longitude: Double,val kind: String)
 data class RestaurantCluster(val id: String,val latitude: Double,val longitude: Double,val places: List<FoodPlace>,val score: Double) {
     val count: Int get() = places.size
-    val label: String get() = places.firstOrNull()?.name?.let { "$it + \${count - 1}" } ?: "تجمع مطاعم"
+    val label: String get() = places.firstOrNull()?.name?.let { "$it + ${count - 1}" } ?: "تجمع مطاعم"
 }
 data class RoutePlan(val coordinates: List<Pair<Double, Double>>,val distanceMeters: Double,val durationSeconds: Double)
 
@@ -62,7 +62,7 @@ object RiyadhFoodSource {
         val body = FormBody.Builder().add("data", QUERY).build()
         val request = Request.Builder().url("https://overpass-api.de/api/interpreter").header("User-Agent","Hamed-AI-Delivery/0.2 (Riyadh courier map)").post(body).build()
         client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) error("مصدر بيانات المطاعم غير متاح (\${response.code})")
+            if (!response.isSuccessful) error("مصدر بيانات المطاعم غير متاح (${response.code})")
             val json = JSONObject(response.body?.string() ?: error("استجابة فارغة"))
             val arr = json.optJSONArray("elements") ?: return@withContext emptyList()
             val result = ArrayList<FoodPlace>(arr.length())
@@ -74,7 +74,7 @@ object RiyadhFoodSource {
                 val lon = if (item.has("lon")) item.optDouble("lon") else center?.optDouble("lon") ?: continue
                 if (!lat.isFinite() || !lon.isFinite()) continue
                 val name = tags.optString("name").ifBlank { tags.optString("name:ar").ifBlank { tags.optString("cuisine").ifBlank { "مطعم بدون اسم" } } }
-                result += FoodPlace("\${item.optString("type")}/\${item.optLong("id")}",name,lat,lon,tags.optString("amenity","restaurant"))
+                result += FoodPlace("${item.optString("type")}/${item.optLong("id")}",name,lat,lon,tags.optString("amenity","restaurant"))
             }
             result.distinctBy { it.id }.also { DriverDatabase.replace(it) }
         }
@@ -113,7 +113,7 @@ object RiyadhRouter {
         val url="https://router.project-osrm.org/route/v1/driving/$fromLon,$fromLat;$toLon,$toLat?overview=full&geometries=geojson&steps=true"
         val request=Request.Builder().url(url).header("User-Agent","Hamed-AI-Delivery/0.2").build()
         client.newCall(request).execute().use { response ->
-            if(!response.isSuccessful) error("تعذر حساب المسار (\${response.code})")
+            if(!response.isSuccessful) error("تعذر حساب المسار (${response.code})")
             val root=JSONObject(response.body?.string() ?: error("استجابة مسار فارغة"))
             val route=root.optJSONArray("routes")?.optJSONObject(0) ?: error("لم يتم العثور على مسار")
             val coords=route.getJSONObject("geometry").getJSONArray("coordinates")
@@ -140,5 +140,5 @@ fun remainingRouteMeters(route:RoutePlan,index:Int):Double {
     }
     return total
 }
-fun formatDistance(meters:Double):String=if(meters>=1000)String.format(java.util.Locale.US,"%.1f كم",meters/1000) else "\${meters.toInt()} م"
-fun formatDuration(seconds:Double):String {val mins=(seconds/60).roundToInt();return if(mins<60)"$mins د" else "\${mins/60} س \${mins%60} د"}
+fun formatDistance(meters:Double):String=if(meters>=1000)String.format(java.util.Locale.US,"%.1f كم",meters/1000) else "${meters.toInt()} م"
+fun formatDuration(seconds:Double):String {val mins=(seconds/60).roundToInt();return if(mins<60)"$mins د" else "${mins/60} س ${mins%60} د"}
