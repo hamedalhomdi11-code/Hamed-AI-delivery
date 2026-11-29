@@ -57,6 +57,8 @@ import org.maplibre.android.offline.OfflineRegion
 import org.maplibre.android.offline.OfflineTilePyramidRegionDefinition
 import org.maplibre.android.style.layers.CircleLayer
 import org.maplibre.android.style.layers.LineLayer
+import org.maplibre.android.style.layers.SymbolLayer
+import org.maplibre.android.style.expressions.Expression
 import org.maplibre.android.style.layers.PropertyFactory.circleColor
 import org.maplibre.android.style.layers.PropertyFactory.circleRadius
 import org.maplibre.android.style.layers.PropertyFactory.circleOpacity
@@ -66,6 +68,14 @@ import org.maplibre.android.style.layers.PropertyFactory.lineCap
 import org.maplibre.android.style.layers.PropertyFactory.lineColor
 import org.maplibre.android.style.layers.PropertyFactory.lineJoin
 import org.maplibre.android.style.layers.PropertyFactory.lineWidth
+import org.maplibre.android.style.layers.PropertyFactory.textField
+import org.maplibre.android.style.layers.PropertyFactory.textSize
+import org.maplibre.android.style.layers.PropertyFactory.textColor
+import org.maplibre.android.style.layers.PropertyFactory.textHaloColor
+import org.maplibre.android.style.layers.PropertyFactory.textHaloWidth
+import org.maplibre.android.style.layers.PropertyFactory.textRotate
+import org.maplibre.android.style.layers.PropertyFactory.textRotationAlignment
+import org.maplibre.android.style.layers.PropertyFactory.textAllowOverlap
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.json.JSONArray
 import org.json.JSONObject
@@ -80,9 +90,29 @@ private val White = Color(0xFFF5FAFF)
 private val Soft = Color(0xFF9BB7D8)
 private val Lime = Color(0xFF63F5C8)
 
+private object SharedIntentState { var url by mutableStateOf<String?>(null) }
+
 class MainActivity : ComponentActivity() {
+    private fun captureSharedIntent(incoming:Intent?) {
+        if(incoming==null) return
+        val raw=when(incoming.action) {
+            Intent.ACTION_SEND -> incoming.getStringExtra(Intent.EXTRA_TEXT)
+            Intent.ACTION_VIEW -> incoming.dataString
+            else -> null
+        } ?: return
+        val link=Regex("https?://[^\\s]+",RegexOption.IGNORE_CASE).find(raw)?.value
+            ?: raw.takeIf { it.startsWith("https://") || it.startsWith("http://") }
+        if(!link.isNullOrBlank()) SharedIntentState.url=link.trimEnd(')',']','.',',')
+    }
+
+    override fun onNewIntent(intent:Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        captureSharedIntent(intent)
+    }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        captureSharedIntent(intent)
         WindowCompat.setDecorFitsSystemWindows(window,true)
         window.statusBarColor=android.graphics.Color.rgb(6,16,43)
         window.navigationBarColor=android.graphics.Color.rgb(6,16,43)
