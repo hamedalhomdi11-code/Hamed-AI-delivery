@@ -320,13 +320,13 @@ private fun HamedDriverApp() {
                 }
             } else if(distanceToTarget>220.0) targetArrivalAt=0L
         }
-        target?.let { active -> if(route==null && !busy && DriverLocation.tracking) requestRoute(active) }
+        target?.let { active -> if(workActive && !orderActive && route==null && !busy && DriverLocation.tracking) requestRoute(active) }
     }
 
     MaterialTheme(colorScheme=darkColorScheme(primary=Cyan,background=Night,surface=Deep,onPrimary=Night,onBackground=White,onSurface=White)) {
         Box(Modifier.fillMaxSize().background(Night)) {
-            Column(Modifier.fillMaxSize()) {
-                HeaderBar(status,places.size,neighborhoods.size)
+            Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+                HeaderBar(status,dbStats)
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     val mapView= remember { MapView(context).apply { onCreate(Bundle()) } }
                     AndroidView(factory={ mapView },modifier=Modifier.fillMaxSize(),update={})
@@ -422,7 +422,7 @@ private fun HamedDriverApp() {
     }
 }
 
-@Composable private fun HeaderBar(status:String,places:Int,neighborhoods:Int) {
+@Composable private fun HeaderBar(status:String,stats:RiyadhDatabaseStats) {
     Row(Modifier.fillMaxWidth().background(Brush.horizontalGradient(listOf(Night,Deep,Color(0xFF063C82)))).padding(horizontal=17.dp,vertical=12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
         Column {
             Text("HAMED",color=Cyan,fontSize=10.sp,fontWeight=FontWeight.ExtraBold,letterSpacing=3.sp)
@@ -431,7 +431,7 @@ private fun HamedDriverApp() {
         Column(horizontalAlignment=Alignment.End) {
             Text("مركز توجيه المندوب",color=White,fontSize=13.sp,fontWeight=FontWeight.Bold)
             Text(status,color=Soft,fontSize=10.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
-            Text("$places نقطة محفوظة",color=Cyan,fontSize=9.sp)
+            Text("${stats.totalRecords} سجل · ${stats.restaurants} مطعم · ${stats.compactHotspots} تجمع",color=Cyan,fontSize=9.sp)
         }
     }
 }
@@ -456,7 +456,7 @@ private fun HamedDriverApp() {
                 Text("سيتم ترتيب التجمعات بحسب الكثافة والمسافة، وليس المسافة وحدها.",color=Soft,fontSize=10.sp)
             } else {
                 Text(target.label,color=White,fontSize=17.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
-                Text("${target.count} موقعاً في التجمع · ${target.places.count { it.deliveryCapable || it.takeawayCapable }} موثق للتوصيل/الاستلام · ${count} تجمع متاح",color=Soft,fontSize=10.sp)
+                Text("${target.count} مطعم · نطاق ${formatDistance(target.radiusMeters)} · ${count} تجمع متاح",color=Soft,fontSize=10.sp)
                 Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                     Button(onClick=onNavigate,modifier=Modifier.weight(1f),colors=ButtonDefaults.buttonColors(containerColor=Blue,contentColor=White),shape=RoundedCornerShape(13.dp)){Text("ابدأ التوجيه")}
                     OutlinedButton(onClick=onExclude,shape=RoundedCornerShape(13.dp),colors=ButtonDefaults.outlinedButtonColors(contentColor=Cyan)){Text("استبعاد")}
@@ -522,7 +522,7 @@ private fun HamedDriverApp() {
         Row(Modifier.fillMaxWidth().padding(10.dp),verticalAlignment=Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(c.label,color=White,fontWeight=FontWeight.Bold,fontSize=12.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
-                Text("${c.count} موقع · ${formatDistance(distance)} · ${c.places.count { it.deliveryCapable || it.takeawayCapable }} توصيل/استلام",color=Soft,fontSize=10.sp)
+                Text("${c.count} مطعم · ${formatDistance(distance)} من موقعك · نطاق ${formatDistance(c.radiusMeters)}",color=Soft,fontSize=10.sp)
                 val cuisines=c.places.map { it.cuisine }.filter { it.isNotBlank() }.distinct().take(2).joinToString(" · ")
                 if(cuisines.isNotBlank()) Text(cuisines,color=Cyan.copy(alpha=.8f),fontSize=9.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
             }
