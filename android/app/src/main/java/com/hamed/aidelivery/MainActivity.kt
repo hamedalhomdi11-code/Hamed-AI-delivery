@@ -422,11 +422,7 @@ private fun HamedDriverApp() {
             routeIndex=nearestRouteIndex(r.coordinates,loc.latitude,loc.longitude,routeIndex)
             map?.let { updateRouteSources(it,r,routeIndex) }
             val heading=routeBearing(r.coordinates,routeIndex,if(loc.hasBearing()) loc.bearing else 0f)
-            if(followMe) map?.animateCamera(
-                org.maplibre.android.camera.CameraUpdateFactory.newCameraPosition(
-                    CameraPosition.Builder().target(LatLng(smoothLatitude.toDouble(),smoothLongitude.toDouble())).zoom(17.4).tilt(52.0).bearing(heading.toDouble()).build()
-                ),650
-            )
+
             val next=r.instructions.firstOrNull { it.atRouteIndex>=routeIndex && it.atRouteIndex>spokenInstructionIndex }
             if(next!=null && ClusterEngine.distance(loc.latitude,loc.longitude,next.latitude,next.longitude)<260.0) {
                 if(voiceEnabled) { val spoken=if(arabic) comicArabic(next.text) else comicEnglish(next.text); speechEngine?.speak(spoken,TextToSpeech.QUEUE_FLUSH,null,"maneuver-"+next.atRouteIndex) }
@@ -441,6 +437,14 @@ private fun HamedDriverApp() {
             }
         }
         target?.let { active -> if((workActive && !orderActive || externalNavigationActive) && route==null && !busy && DriverLocation.tracking) requestRoute(active) }
+    }
+    LaunchedEffect(smoothLatitude,smoothLongitude,route,routeIndex,followMe,map) {
+        if(followMe && smoothLatitude!=0f && smoothLongitude!=0f) {
+            val heading=route?.let { routeBearing(it.coordinates,routeIndex,DriverLocation.current?.bearing ?: 0f) } ?: (DriverLocation.current?.bearing ?: 0f)
+            map?.moveCamera(org.maplibre.android.camera.CameraUpdateFactory.newCameraPosition(
+                CameraPosition.Builder().target(LatLng(smoothLatitude.toDouble(),smoothLongitude.toDouble())).zoom(17.4).tilt(52.0).bearing(heading.toDouble()).build()
+            ))
+        }
     }
 
     MaterialTheme(colorScheme=darkColorScheme(primary=Cyan,background=Night,surface=Deep,onPrimary=Night,onBackground=White,onSurface=White)) {
