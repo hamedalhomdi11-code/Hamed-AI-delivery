@@ -330,14 +330,14 @@ private fun HamedDriverApp() {
         if(t!=null && workActive && !orderActive && autoMode && System.currentTimeMillis()>manualUntil) {
             val distanceToTarget=ClusterEngine.distance(loc.latitude,loc.longitude,t.latitude,t.longitude)
             val now=System.currentTimeMillis()
-            if(distanceToTarget<120.0) {
+            if(distanceToTarget<CourierRules.ARRIVAL_RADIUS_METERS) {
                 if(targetArrivalAt==0L) { targetArrivalAt=now;status="وصلت إلى التجمع؛ يبدأ احتساب وقت الانتظار" }
-                if(now-targetArrivalAt>=5*60*1000L) {
-                    excludedUntil=excludedUntil+(t.id to (now+15*60*1000))
+                if(CourierRules.waitExpired(targetArrivalAt,now,orderActive)) {
+                    excludedUntil=excludedUntil+(t.id to (CourierRules.exclusionUntil(now,false)))
                     prefs.edit().putString("excluded_until",JSONObject(excludedUntil.mapValues { e -> e.value.toString() }).toString()).apply()
                     target=null;route=null;targetArrivalAt=0L;status="انتهت خمس دقائق دون طلب؛ استُبعد التجمع 15 دقيقة ويجري اختيار التالي";recalculate(setOf(t.id))
                 }
-            } else if(distanceToTarget>220.0) targetArrivalAt=0L
+            } else if(distanceToTarget>CourierRules.ARRIVAL_RESET_RADIUS_METERS) targetArrivalAt=0L
         }
         target?.let { active -> if(workActive && !orderActive && route==null && !busy && DriverLocation.tracking) requestRoute(active) }
     }
@@ -387,7 +387,7 @@ private fun HamedDriverApp() {
                                 Text("أكمل التوصيل، ثم اضغط «تم التوصيل» ليبدأ البحث عن تجمع جديد من موقعك الحالي",color=White,fontSize=11.sp)
                             }
                         } else TargetCard(target,clusters.size,autoMode,onNavigate={target?.let(::requestRoute)},onExclude={
-                            target?.let { excludedUntil=excludedUntil+(it.id to (System.currentTimeMillis()+10*60*1000)); prefs.edit().putString("excluded_until",JSONObject(excludedUntil.mapValues { e -> e.value.toString() }).toString()).apply();target=null;route=null;targetArrivalAt=0L;recalculate(setOf(it.id)) }
+                            target?.let { excludedUntil=excludedUntil+(it.id to (CourierRules.exclusionUntil(System.currentTimeMillis(),true))); prefs.edit().putString("excluded_until",JSONObject(excludedUntil.mapValues { e -> e.value.toString() }).toString()).apply();target=null;route=null;targetArrivalAt=0L;recalculate(setOf(it.id)) }
                         })
                     }
                 }
