@@ -8,6 +8,7 @@ import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Bundle
 import android.os.Looper
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -53,7 +54,18 @@ import androidx.core.content.ContextCompat
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContent { HamedApp() }
+    }
+
+    override fun onPause() {
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 }
 
@@ -172,7 +184,11 @@ private fun HomeScreen(onOpenTasks: () -> Unit) {
     ) { grants ->
         permissionGranted = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
             grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
-        if (!permissionGranted) locationStatus = "لم يتم منح إذن الموقع"
+        if (!permissionGranted) {
+            locationStatus = "لم يتم منح إذن الموقع"
+        } else {
+            startLocationUpdates()
+        }
     }
     DisposableEffect(locationManager) {
         onDispose { locationManager.removeUpdates(locationListener) }
@@ -195,6 +211,7 @@ private fun HomeScreen(onOpenTasks: () -> Unit) {
             isLocationTracking = true
             locationStatus = "جارٍ انتظار قراءة الموقع..."
         } catch (_: SecurityException) {
+            isLocationTracking = false
             locationStatus = "تعذر الوصول إلى الموقع؛ تحقق من الأذونات"
         }
     }
