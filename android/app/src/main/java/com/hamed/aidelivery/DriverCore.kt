@@ -541,34 +541,33 @@ fun parseSharedDestinationCoordinates(text:String):Pair<Double,Double>? {
     fun valid(lat:Double?,lon:Double?):Pair<Double,Double>? =
         if(lat!=null && lon!=null && lat.isFinite() && lon.isFinite() && lat in -90.0..90.0 && lon in -180.0..180.0) lat to lon else null
     // Google Maps pin coordinates (!3d latitude !4d longitude) are authoritative.
-    Regex("!3d(-?\\\\d{1,2}\\\\.\\\\d+)!4d(-?\\\\d{1,3}\\\\.\\\\d+)",RegexOption.IGNORE_CASE)
+    Regex("""!3d(-?\d{1,2}\.\d+)!4d(-?\d{1,3}\.\d+)""",RegexOption.IGNORE_CASE)
         .find(text)?.let { m -> valid(m.groupValues[1].toDoubleOrNull(),m.groupValues[2].toDoubleOrNull())?.let { return it } }
-    Regex("(?:latitude|lat)\\\\\\"?\\\\s*[:=]\\\\s*(-?\\\\d{1,2}\\\\.\\\\d+)[\\\\s\\\\S]{0,140}?(?:longitude|lng|lon)\\\\\\"?\\\\s*[:=]\\\\s*(-?\\\\d{1,3}\\\\.\\\\d+)",RegexOption.IGNORE_CASE)
+    Regex("""(?:latitude|lat)"?\s*[:=]\s*(-?\d{1,2}\.\d+)[\s\S]{0,140}?(?:longitude|lng|lon)"?\s*[:=]\s*(-?\d{1,3}\.\d+)""",RegexOption.IGNORE_CASE)
         .find(text)?.let { m -> valid(m.groupValues[1].toDoubleOrNull(),m.groupValues[2].toDoubleOrNull())?.let { return it } }
     val uri=runCatching { Uri.parse(text) }.getOrNull()
     // Destination query parameters must win over @lat,lon, which is often only the map viewport.
     val destinationKeys=listOf("q","query","destination","daddr","ll","latlng","dropoff","delivery_address","location","center")
     for(key in destinationKeys) {
         val value=runCatching { uri?.getQueryParameter(key) }.getOrNull() ?: continue
-        val marker=Regex("!3d(-?\\\\d{1,2}\\\\.\\\\d+)!4d(-?\\\\d{1,3}\\\\.\\\\d+)",RegexOption.IGNORE_CASE).find(value)
+        val marker=Regex("""!3d(-?\d{1,2}\.\d+)!4d(-?\d{1,3}\.\d+)""",RegexOption.IGNORE_CASE).find(value)
         if(marker!=null) valid(marker.groupValues[1].toDoubleOrNull(),marker.groupValues[2].toDoubleOrNull())?.let { return it }
-        val pair=Regex("^\\\\s*(-?\\\\d{1,2}\\\\.\\\\d+)\\\\s*,\\\\s*(-?\\\\d{1,3}\\\\.\\\\d+)\\\\s*$").find(value)
+        val pair=Regex("""^\s*(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)\s*$""").find(value)
         if(pair!=null) valid(pair.groupValues[1].toDoubleOrNull(),pair.groupValues[2].toDoubleOrNull())?.let { return it }
     }
     val directLat=uri?.getQueryParameter("lat")?.toDoubleOrNull() ?: uri?.getQueryParameter("latitude")?.toDoubleOrNull()
     val directLon=uri?.getQueryParameter("lng")?.toDoubleOrNull() ?: uri?.getQueryParameter("lon")?.toDoubleOrNull() ?: uri?.getQueryParameter("longitude")?.toDoubleOrNull()
     valid(directLat,directLon)?.let { return it }
-    Regex("(?:geo:|^)(-?\\\\d{1,2}\\\\.\\\\d+)\\\\s*,\\\\s*(-?\\\\d{1,3}\\\\.\\\\d+)",RegexOption.IGNORE_CASE)
+    Regex("""(?:geo:|^)(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)""",RegexOption.IGNORE_CASE)
         .find(text)?.let { m -> valid(m.groupValues[1].toDoubleOrNull(),m.groupValues[2].toDoubleOrNull())?.let { return it } }
     // @lat,lon is deliberately last: Google Maps commonly uses it for viewport center.
-    Regex("@(-?\\\\d{1,2}\\\\.\\\\d+),\\\\s*(-?\\\\d{1,3}\\\\.\\\\d+)")
+    Regex("""@(-?\d{1,2}\.\d+),\s*(-?\d{1,3}\.\d+)""")
         .find(text)?.let { m -> valid(m.groupValues[1].toDoubleOrNull(),m.groupValues[2].toDoubleOrNull())?.let { return it } }
     // Accept a bare coordinate pair only when the entire supplied value is that pair.
-    Regex("^\\\\s*(-?\\\\d{1,2}\\\\.\\\\d+)\\\\s*,\\\\s*(-?\\\\d{1,3}\\\\.\\\\d+)\\\\s*$")
+    Regex("""^\s*(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)\s*$""")
         .find(text)?.let { m -> valid(m.groupValues[1].toDoubleOrNull(),m.groupValues[2].toDoubleOrNull())?.let { return it } }
     return null
 }
-
 object SharedDestinationResolver {
     private val client=OkHttpClient.Builder().followRedirects(true).followSslRedirects(true)
         .connectTimeout(12,TimeUnit.SECONDS).readTimeout(18,TimeUnit.SECONDS).callTimeout(25,TimeUnit.SECONDS).build()
