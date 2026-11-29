@@ -26,6 +26,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -106,12 +107,12 @@ class MainActivity : ComponentActivity() {
     private fun captureSharedIntent(incoming:Intent?) {
         if(incoming==null) return
         val raw=when(incoming.action) {
-            Intent.ACTION_SEND -> incoming.getStringExtra(Intent.EXTRA_TEXT)
+            Intent.ACTION_SEND -> incoming.getStringExtra(Intent.EXTRA_TEXT) ?: incoming.clipData?.getItemAt(0)?.coerceToText(this)?.toString()
             Intent.ACTION_VIEW -> incoming.dataString
             else -> null
-        } ?: return
-        val link=Regex("https?://[^\\s]+",RegexOption.IGNORE_CASE).find(raw)?.value
-            ?: raw.takeIf { it.startsWith("https://") || it.startsWith("http://") }
+        } ?: incoming.clipData?.getItemAt(0)?.coerceToText(this)?.toString() ?: return
+        val link=Regex("(?:https?://|geo:)[^\\s]+",RegexOption.IGNORE_CASE).find(raw)?.value
+            ?: raw.takeIf { it.startsWith("https://",true) || it.startsWith("http://",true) || it.startsWith("geo:",true) }
         if(!link.isNullOrBlank()) SharedIntentState.url=link.trimEnd(')',']','.',',')
     }
 
@@ -199,6 +200,7 @@ private fun HamedDriverApp() {
     val dbStats=remember { DriverDatabase.stats() }
     var workActive by remember { mutableStateOf(prefs.getBoolean("work_active",false)) }
     var orderActive by remember { mutableStateOf(prefs.getBoolean("order_active",false)) }
+    var externalNavigationActive by remember { mutableStateOf(false) }
     var clusters by remember { mutableStateOf(emptyList<RestaurantCluster>()) }
     var target by remember { mutableStateOf<RestaurantCluster?>(null) }
     var route by remember { mutableStateOf<RoutePlan?>(null) }
@@ -230,6 +232,10 @@ private fun HamedDriverApp() {
     var offlineProgress by remember { mutableIntStateOf(0) }
     var offlineStatus by remember { mutableStateOf("") }
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
+    val gpsFix=DriverLocation.current
+    val matchedPoint=remember(gpsFix?.latitude,gpsFix?.longitude,route,routeIndex) { if(gpsFix!=null && route!=null) nearestRoutePoint(route!!.coordinates,gpsFix.latitude,gpsFix.longitude,routeIndex) else gpsFix?.let { it.latitude to it.longitude } }
+    val smoothLatitude by animateFloatAsState(targetValue=(matchedPoint?.first ?: gpsFix?.latitude ?: 0.0).toFloat(),animationSpec=tween(1100),label="smooth-driver-latitude")
+    val smoothLongitude by animateFloatAsState(targetValue=(matchedPoint?.second ?: gpsFix?.longitude ?: 0.0).toFloat(),animationSpec=tween(1100),label="smooth-driver-longitude")
 
     DisposableEffect(context) {
         val receiver=object:BroadcastReceiver() {
@@ -280,11 +286,14 @@ private fun HamedDriverApp() {
         lastRouteAttempt=now
         routeRequestToken += 1
         val requestToken=routeRequestToken
-        target=destination;targetArrivalAt=0L;dwellSecondsLeft=300; busy=true; error=null; route=null; spokenInstructionIndex=-1
+        val destinationChanged=target?.id!=destination.id
+        target=destination
+        if(destinationChanged) { targetArrivalAt=0L;dwellSecondsLeft=300 }
+        busy=true; error=null; route=null; spokenInstructionIndex=-1
         scope.launch {
             try {
                 val calculated=RiyadhRouter.route(loc.latitude,loc.longitude,destination.latitude,destination.longitude,english=!arabic)
-                if(requestToken==routeRequestToken && target?.id==destination.id && (workActive || orderActive)) {
+                if(requestToken==routeRequestToken && target?.id==destination.id && (workActive || orderActive || externalNavigationActive)) {
                     route=calculated
                     routeIndex=0
                     status=if(arabic) "تم حساب المسار داخل التطبيق" else "Route calculated in-app"
@@ -354,12 +363,12 @@ private fun HamedDriverApp() {
 
     LaunchedEffect(SharedIntentState.url,orderActive) {
         val link=SharedIntentState.url
-        if(!link.isNullOrBlank() && orderActive) {
+        if(!link.isNullOrBlank()) {
             status=if(arabic) "استلمت رابط الوجهة؛ جارٍ تحديد موقعها" else "Destination link received; resolving location"
             val point=runCatching { SharedDestinationResolver.resolve(link) }.getOrNull()
             if(point!=null) {
                 val destination=RestaurantCluster("shared-"+link.hashCode().toUInt().toString(16),point.first,point.second,emptyList(),0.0,"وجهة الطلب",0.0,if(arabic) "موقع الطلب" else "Order destination")
-                target=destination;route=null;spokenInstructionIndex=-1;requestRoute(destination,force=true)
+                externalNavigationActive=true;target=destination;route=null;spokenInstructionIndex=-1;requestRoute(destination,force=true)
             } else error=if(arabic) "تعذر استخراج موقع من الرابط. جرّب مشاركة رابط موقع مباشر." else "Could not read a map location from this link."
             SharedIntentState.url=null
         }
@@ -371,33 +380,36 @@ private fun HamedDriverApp() {
         if(places.isEmpty()) status="تعذر تحميل قاعدة الرياض المدمجة"
         else { status="تم تحميل قاعدة الرياض: ${dbStats.totalRecords} سجل"; recalculate() }
     }
-    LaunchedEffect(target?.id,workActive,orderActive) {
+    LaunchedEffect(target?.id,workActive,orderActive,externalNavigationActive) {
         val selected=target
-        if(workActive && !orderActive && selected!=null && route==null && !busy && DriverLocation.current!=null) requestRoute(selected)
+        if((workActive && !orderActive || externalNavigationActive) && selected!=null && route==null && !busy && DriverLocation.current!=null) requestRoute(selected)
     }
     LaunchedEffect(workActive,orderActive,autoMode,target?.id) {
         while(workActive && !orderActive && autoMode && target!=null) {
             val selected=target
-            val loc=DriverLocation.current
-            if(selected!=null && loc!=null) {
+            if(selected!=null) {
                 val now=System.currentTimeMillis()
-                val distance=ClusterEngine.distance(loc.latitude,loc.longitude,selected.latitude,selected.longitude)
-                if(distance<CourierRules.arrivalRadiusMeters(selected.radiusMeters)) {
-                    if(targetArrivalAt==0L) {
-                        targetArrivalAt=now;dwellSecondsLeft=300
-                        status=if(arabic) "وصلت إلى التجمع؛ بدأ عداد الخمس دقائق" else "Hotspot reached; five-minute timer started"
+                // Arrival starts a one-shot clock; moving away never pauses or resets it.
+                if(targetArrivalAt==0L) {
+                    val loc=DriverLocation.current
+                    if(loc!=null) {
+                        val distance=ClusterEngine.distance(loc.latitude,loc.longitude,selected.latitude,selected.longitude)
+                        if(distance<=CourierRules.arrivalRadiusMeters(selected.radiusMeters)) {
+                            targetArrivalAt=now;dwellSecondsLeft=300
+                            status=if(arabic) "وصلت إلى التجمع؛ بدأ عداد الخمس دقائق ولن يتوقف بالمغادرة" else "Hotspot reached; timer continues while moving"
+                        }
                     }
+                }
+                if(targetArrivalAt>0L) {
                     dwellSecondsLeft=((CourierRules.WAIT_WITHOUT_ORDER_MS-(now-targetArrivalAt)).coerceAtLeast(0L)/1000L).toInt()
                     if(CourierRules.waitExpired(targetArrivalAt,now,orderActive)) {
                         excludedUntil=excludedUntil+(selected.id to CourierRules.exclusionUntil(now,false))
                         prefs.edit().putString("excluded_until",JSONObject(excludedUntil.mapValues { it.value.toString() }).toString()).apply()
                         target=null;route=null;targetArrivalAt=0L;dwellSecondsLeft=300
-                        status=if(arabic) "انتهت خمس دقائق دون طلب؛ استُبعد التجمع 15 دقيقة ويجري اختيار التالي" else "Five minutes without an order; hotspot excluded for 15 minutes"
+                        status=if(arabic) "انتهت خمس دقائق دون طلب؛ استُبعد التجمع 15 دقيقة ويجري اختيار التالي" else "Five minutes elapsed; hotspot excluded for 15 minutes"
                         recalculate(setOf(selected.id))
                         break
                     }
-                } else if(distance>CourierRules.resetRadiusMeters(selected.radiusMeters)) {
-                    targetArrivalAt=0L;dwellSecondsLeft=300
                 }
             }
             kotlinx.coroutines.delay(1000)
@@ -412,8 +424,8 @@ private fun HamedDriverApp() {
             val heading=routeBearing(r.coordinates,routeIndex,if(loc.hasBearing()) loc.bearing else 0f)
             if(followMe) map?.animateCamera(
                 org.maplibre.android.camera.CameraUpdateFactory.newCameraPosition(
-                    CameraPosition.Builder().target(LatLng(loc.latitude,loc.longitude)).zoom(17.4).tilt(52.0).bearing(heading.toDouble()).build()
-                ),1200
+                    CameraPosition.Builder().target(LatLng(smoothLatitude.toDouble(),smoothLongitude.toDouble())).zoom(17.4).tilt(52.0).bearing(heading.toDouble()).build()
+                ),650
             )
             val next=r.instructions.firstOrNull { it.atRouteIndex>=routeIndex && it.atRouteIndex>spokenInstructionIndex }
             if(next!=null && ClusterEngine.distance(loc.latitude,loc.longitude,next.latitude,next.longitude)<260.0) {
@@ -428,7 +440,7 @@ private fun HamedDriverApp() {
                 target?.let { requestRoute(it,force=true) }
             }
         }
-        target?.let { active -> if(workActive && !orderActive && route==null && !busy && DriverLocation.tracking) requestRoute(active) }
+        target?.let { active -> if((workActive && !orderActive || externalNavigationActive) && route==null && !busy && DriverLocation.tracking) requestRoute(active) }
     }
 
     MaterialTheme(colorScheme=darkColorScheme(primary=Cyan,background=Night,surface=Deep,onPrimary=Night,onBackground=White,onSurface=White)) {
@@ -455,8 +467,8 @@ private fun HamedDriverApp() {
                         }
                     }
                     LaunchedEffect(clusters,map,DriverLocation.current,orderActive,workActive) { map?.let { updateClusterSource(it,if(orderActive || !workActive) emptyList() else clusters,DriverLocation.current,3000.0) } }
-                    LaunchedEffect(DriverLocation.current,map,route,routeIndex) { map?.let { m -> val heading=route?.let { routeBearing(it.coordinates,routeIndex,DriverLocation.current?.bearing ?: 0f) } ?: (DriverLocation.current?.bearing ?: 0f); updateUserSource(m,DriverLocation.current,heading) } }
-                    LaunchedEffect(route,map,routeIndex,orderActive,workActive) { map?.let { m -> if(route!=null && (workActive || orderActive)) updateRouteSources(m,route!!,routeIndex) else clearRouteSources(m) } }
+                    LaunchedEffect(smoothLatitude,smoothLongitude,map,route,routeIndex,DriverLocation.current) { map?.let { m -> val raw=DriverLocation.current; val display=raw?.let { android.location.Location(it).apply { latitude=smoothLatitude.toDouble();longitude=smoothLongitude.toDouble() } }; val heading=route?.let { routeBearing(it.coordinates,routeIndex,raw?.bearing ?: 0f) } ?: (raw?.bearing ?: 0f); updateUserSource(m,display,heading) } }
+                    LaunchedEffect(route,map,routeIndex,orderActive,workActive,externalNavigationActive) { map?.let { m -> if(route!=null && (workActive || orderActive || externalNavigationActive)) updateRouteSources(m,route!!,routeIndex) else clearRouteSources(m) } }
 
                     Column(Modifier.align(Alignment.TopEnd).padding(12.dp),verticalArrangement=Arrangement.spacedBy(9.dp),horizontalAlignment=Alignment.End) {
                         GlowButton("◎",if(arabic) "موقعي" else "My location") {
@@ -470,7 +482,7 @@ private fun HamedDriverApp() {
                     }
                     Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                         if(offlineStatus.isNotBlank()) Surface(color=Deep.copy(alpha=.94f),shape=RoundedCornerShape(12.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Cyan.copy(alpha=.35f))) { Text(offlineStatus,color=if(offlineBusy)Cyan else Lime,fontSize=10.sp,modifier=Modifier.padding(horizontal=12.dp,vertical=8.dp)) }
-                        if(route!=null && target!=null) RouteCard(route!!,routeIndex,target!!,arabic,targetArrivalAt>0L,dwellSecondsLeft)
+                        if(route!=null && target!=null && (workActive || orderActive || externalNavigationActive)) RouteCard(route!!,routeIndex,target!!,arabic,targetArrivalAt>0L,dwellSecondsLeft)
                         else if(orderActive) Surface(color=Deep.copy(alpha=.92f),shape=RoundedCornerShape(13.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Lime.copy(alpha=.45f))) {
                             Text(if(arabic) "الطلب مسجل · شارك رابط العميل من هنقرستيشن" else "Order active · share the customer link from HungerStation",color=White,fontSize=10.sp,modifier=Modifier.padding(horizontal=10.dp,vertical=8.dp),maxLines=1,overflow=TextOverflow.Ellipsis)
                         }
@@ -489,9 +501,9 @@ private fun HamedDriverApp() {
                         if(ContextCompat.checkSelfPermission(context,Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED || ContextCompat.checkSelfPermission(context,Manifest.permission.ACCESS_COARSE_LOCATION)==PackageManager.PERMISSION_GRANTED) DriverLocation.start(context)
                         else permission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION))
                     },
-                    onStopWork={routeRequestToken+=1;busy=false;workActive=false;orderActive=false;prefs.edit().putBoolean("work_active",false).putBoolean("order_active",false).apply();target=null;route=null;clusters=emptyList();targetArrivalAt=0L;map?.let { clearRouteSources(it) };DriverLocation.stop(context);status=if(arabic) "تم إيقاف العمل" else "Work stopped"},
-                    onOrder={routeRequestToken+=1;busy=false;orderActive=true;prefs.edit().putBoolean("order_active",true).apply();route=null;target=null;targetArrivalAt=0L;map?.let { clearRouteSources(it) };status=if(arabic) "تم تسجيل وصول الطلب؛ البحث متوقف حتى إنهاء التوصيل" else "Order received; hotspot search paused"},
-                    onDelivered={routeRequestToken+=1;busy=false;orderActive=false;prefs.edit().putBoolean("order_active",false).apply();target=null;route=null;targetArrivalAt=0L;map?.let { clearRouteSources(it) };status=if(arabic) "تم إنهاء التوصيل؛ يجري البحث عن تجمع جديد" else "Delivery complete; finding the next hotspot";recalculate()},
+                    onStopWork={routeRequestToken+=1;busy=false;externalNavigationActive=false;workActive=false;orderActive=false;prefs.edit().putBoolean("work_active",false).putBoolean("order_active",false).apply();target=null;route=null;clusters=emptyList();targetArrivalAt=0L;map?.let { clearRouteSources(it) };DriverLocation.stop(context);status=if(arabic) "تم إيقاف العمل" else "Work stopped"},
+                    onOrder={routeRequestToken+=1;busy=false;externalNavigationActive=false;orderActive=true;prefs.edit().putBoolean("order_active",true).apply();route=null;target=null;targetArrivalAt=0L;map?.let { clearRouteSources(it) };status=if(arabic) "تم تسجيل وصول الطلب؛ البحث متوقف حتى إنهاء التوصيل" else "Order received; hotspot search paused"},
+                    onDelivered={routeRequestToken+=1;busy=false;externalNavigationActive=false;orderActive=false;prefs.edit().putBoolean("order_active",false).apply();target=null;route=null;targetArrivalAt=0L;map?.let { clearRouteSources(it) };status=if(arabic) "تم إنهاء التوصيل؛ يجري البحث عن تجمع جديد" else "Delivery complete; finding the next hotspot";recalculate()},
                     onManualSwitch={
                         routeRequestToken+=1;busy=false
                         val current=target
