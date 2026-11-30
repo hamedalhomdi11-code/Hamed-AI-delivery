@@ -27,15 +27,23 @@ jobs:
           db = "android/app/src/main/assets/hamed_smart_delivery_riyadh.sqlite"
           con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
           assert con.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
-          expected = (54766, 7778, 488, 77388)
           places = con.execute("SELECT COUNT(*) FROM places WHERE is_active=1").fetchone()[0]
           restaurants = con.execute("SELECT COUNT(*) FROM places WHERE is_active=1 AND category='restaurant'").fetchone()[0]
           hotspots = con.execute("SELECT COUNT(*) FROM food_density_clusters_v3 WHERE category='restaurant'").fetchone()[0]
           tables = [r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")]
           total = sum(con.execute(f'SELECT COUNT(*) FROM "{t}"').fetchone()[0] for t in tables)
-          actual = (places, restaurants, hotspots, total)
+          actual = (places, restaurants, hotspots)
+          expected = (54766, 7778, 488)
           assert actual == expected, (actual, expected)
-          print({"sqlite_integrity":"ok","active_places":places,"restaurants":restaurants,"restaurant_hotspots":hotspots,"total_table_rows":total})
+          assert total >= 77388, total
+          brand_columns = {r[1] for r in con.execute("PRAGMA table_info(brands)")}
+          assert {"priority_tier","priority_note"} <= brand_columns, brand_columns
+          tiers = dict(con.execute("SELECT priority_tier,COUNT(*) FROM brands WHERE category='restaurant' GROUP BY priority_tier").fetchall())
+          assert tiers.get(1,0)>=8 and tiers.get(2,0)>=20 and tiers.get(3,0)>=10, tiers
+          bayt = con.execute("SELECT priority_tier FROM brands WHERE id='bayt_al_shawarma'").fetchone()
+          assert bayt and bayt[0]==1
+          assert con.execute("SELECT COUNT(*) FROM brand_place_links WHERE brand_id='bayt_al_shawarma'").fetchone()[0]>=1
+          print({"sqlite_integrity":"ok","active_places":places,"restaurants":restaurants,"restaurant_hotspots":hotspots,"total_table_rows":total,"brand_tiers":tiers})
           con.close()
           PY
       - uses: actions/setup-java@v4
@@ -54,7 +62,7 @@ jobs:
           import glob, sqlite3, tempfile, zipfile, os
           apks = glob.glob("android/app/build/outputs/apk/debug/*.apk")
           assert apks, "No debug APKs were produced"
-          expected = (54766, 7778, 488, 77388)
+          expected = (54766, 7778, 488)
           for apk in apks:
               with zipfile.ZipFile(apk) as archive:
                   names = set(archive.namelist())
@@ -72,9 +80,16 @@ jobs:
                       restaurants = con.execute("SELECT COUNT(*) FROM places WHERE is_active=1 AND category='restaurant'").fetchone()[0]
                       hotspots = con.execute("SELECT COUNT(*) FROM food_density_clusters_v3 WHERE category='restaurant'").fetchone()[0]
                       total = sum(con.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0] for table in tables)
-                      actual = (places, restaurants, hotspots, total)
+                      actual = (places, restaurants, hotspots)
                       assert actual == expected, (apk, actual, expected)
-                      print({"apk": os.path.basename(apk), "database_integrity": "ok", "counts": actual})
+                      assert total >= 77388, (apk,total)
+                      brand_columns = {r[1] for r in con.execute("PRAGMA table_info(brands)")}
+                      assert {"priority_tier","priority_note"} <= brand_columns, (apk,brand_columns)
+                      bayt = con.execute("SELECT priority_tier FROM brands WHERE id='bayt_al_shawarma'").fetchone()
+                      assert bayt and bayt[0]==1, apk
+                      assert con.execute("SELECT COUNT(*) FROM brand_place_links WHERE brand_id='bayt_al_shawarma'").fetchone()[0]>=1, apk
+                      assert con.execute("PRAGMA foreign_key_check").fetchall()==[], apk
+                      print({"apk": os.path.basename(apk), "database_integrity": "ok", "counts": actual, "total_table_rows":total})
                       con.close()
           PY
       - name: Upload debug APK
