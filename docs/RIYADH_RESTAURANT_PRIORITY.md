@@ -124,3 +124,18 @@ The checked index does not currently list several requested/candidate brands, in
 - Verify all user-specified names, including Bayt Al Shawarma and the unresolved "بيدة شاورما", against the source index and resulting SQLite tables.
 - Add tests for mixed-tier clusters, multiple priority brands, near ordinary vs farther priority cluster, duplicate branch protection, inactive branches, and missing/unverified brand links.
 - Do not claim the live database or APK has been updated until the rebuilt SQLite snapshot is published, downloaded into the app build, and CI confirms the expected checks.
+
+
+## Verified authoritative database integration — 2026-11-30
+
+The priority directory has now been migrated into the existing authoritative Riyadh SQLite release without rebuilding or replacing its POI/hotspot data.
+
+- Original data preserved: 54,766 active places, 7,778 active restaurants, and 488 restaurant hotspot clusters.
+- Bilingual brand directory: 66 brands — Tier 1: 12, Tier 2: 26, Tier 3: 18.
+- Exact source-backed brand-place links: 2,512 across 55 brands.
+- Bayt Al Shawarma remains Tier 1 and has 3 source-backed Riyadh branch links.
+- Shawarma House remains a separate brand identity.
+- Ambiguous normalized alias candidates are skipped; conflicting multi-brand links are reconciled without inventing branches.
+- SQLite integrity and foreign-key checks pass; the migration test verifies the original POI/hotspot counts remain unchanged.
+
+The app build pipeline now requires the priority-tier columns and Bayt Al Shawarma branch link to be present in the embedded APK database.
