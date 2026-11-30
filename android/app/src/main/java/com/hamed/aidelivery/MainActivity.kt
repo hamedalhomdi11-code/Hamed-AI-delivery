@@ -18,6 +18,7 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Bundle
 import android.os.Looper
+import android.os.SystemClock
 import android.speech.tts.TextToSpeech
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -294,14 +295,15 @@ private fun HamedDriverApp() {
         var lastUiFrame=0L
         while(true) {
             withFrameNanos { frameNanos ->
-                val now=System.currentTimeMillis()
+                val nowElapsed=SystemClock.elapsedRealtime()
+                val nowWall=System.currentTimeMillis()
                 val activeRoute=latestRoute
                 val fix=latestGpsFix
                 val activeMap=latestMap
                 if(activeRoute!=null) {
                     val path=latestRouteMotionPath
                     if(path!=null) {
-                        val motion=motionAnimator.frame(now)
+                        val motion=motionAnimator.frame(nowElapsed)
                         val distance=motion.distanceAlongMeters.coerceIn(0.0,path.lengthMeters)
                         val point=path.progressAtDistance(distance).point
                         val speed=(fix?.speed ?: 0f).coerceIn(0f,45f)
@@ -337,7 +339,7 @@ private fun HamedDriverApp() {
                 } else if(fix!=null) {
                     // Outside a route, bridge the GPS reporting interval with a bounded
                     // short prediction rather than holding the camera at stale coordinates.
-                    val age=((now-fix.time).coerceIn(0L,900L))/1000.0
+                    val age=((nowWall-fix.time).coerceIn(0L,900L))/1000.0
                     val speed=fix.speed.coerceIn(0f,45f)
                     val point=projectGpsCoordinate(fix.latitude,fix.longitude,fix.bearing,speed*age)
                     val heading=fix.bearing
@@ -441,7 +443,7 @@ private fun HamedDriverApp() {
         val bearingAligned=gpsBearing!=null && forwardBearing!=null && abs(((gpsBearing-forwardBearing+540f)%360f)-180f)<90f
         val initialBearing=if(bearingAligned) gpsBearing else forwardBearing ?: gpsBearing
         routeGeneration+=1;routeProgress=null;routeProgressMeters=0f;routeUiDistance=0f;routeIndex=0
-        motionAnimator.reset(0.0,loc.speed,loc.bearing,System.currentTimeMillis())
+        motionAnimator.reset(0.0,loc.speed,loc.bearing,SystemClock.elapsedRealtime())
         val destinationChanged=target?.id!=destination.id
         target=destination
         if(destinationChanged) { targetArrivalAt=0L;dwellSecondsLeft=300 }
@@ -454,8 +456,9 @@ private fun HamedDriverApp() {
                     val initialMatch=matchForwardRouteProgress(calculated.coordinates,currentFix.latitude,currentFix.longitude)
                     val initialPath=RouteMotionPath(calculated.coordinates)
                     val initialHeading=initialPath.adaptiveBearing(initialMatch.distanceAlongMeters,currentFix.speed,currentFix.bearing)
-                    val motionNow=System.currentTimeMillis()
-                    routeProgress=initialMatch.copy(timeMillis=motionNow)
+                    val progressNow=System.currentTimeMillis()
+                    val motionNow=SystemClock.elapsedRealtime()
+                    routeProgress=initialMatch.copy(timeMillis=progressNow)
                     routeProgressMeters=initialMatch.distanceAlongMeters.toFloat()
                     routeUiDistance=initialMatch.distanceAlongMeters.toFloat()
                     motionAnimator.reset(initialMatch.distanceAlongMeters,currentFix.speed,initialHeading,motionNow)
@@ -599,7 +602,7 @@ private fun HamedDriverApp() {
             val motionDistance=matched.distanceAlongMeters
             val heading=routeMotionPath?.adaptiveBearing(motionDistance,loc.speed,if(loc.hasBearing()) loc.bearing else 0f)
                 ?: routeBearingAtDistance(r.coordinates,motionDistance,if(loc.hasBearing()) loc.bearing else 0f)
-            motionAnimator.updateFix(motionDistance,loc.speed,heading,System.currentTimeMillis())
+            motionAnimator.updateFix(motionDistance,loc.speed,heading,SystemClock.elapsedRealtime())
 
             val next=r.instructions.firstOrNull { it.atRouteIndex>=routeIndex && it.atRouteIndex>spokenInstructionIndex }
             val distanceAhead=next?.let { routeDistanceToInstruction(r,routeProgressMeters.toDouble(),it) }
