@@ -39,6 +39,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -272,35 +273,63 @@ private fun HamedDriverApp() {
     var routeProgressMeters by remember { mutableFloatStateOf(0f) }
     var routeGeneration by remember { mutableIntStateOf(0) }
     val gpsFix=DriverLocation.current
-    // The arrow and route-colour split share one animated distance along the same polyline.
-    val animatedRouteDistance=androidx.compose.runtime.key(routeGeneration) {
-        animateFloatAsState(targetValue=routeProgressMeters,animationSpec=spring(dampingRatio=Spring.DampingRatioNoBouncy,stiffness=230f),label="forward-route-progress").value
+    // Drive the map from a frame clock, not a new spring animation for every GPS fix.
+    // GPS remains authoritative; short dead-reckoning only fills the gaps between fixes.
+    var motionFrameTime by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var routeGeometryFrame by remember { mutableIntStateOf(0) }
+    var continuousRouteDistance by remember(routeGeneration) {
+        mutableStateOf(routeProgress?.distanceAlongMeters ?: 0.0)
     }
-    val predictedDisplayDistance=predictedRouteDisplayDistance(animatedRouteDistance.toDouble(),gpsFix?.speed ?: 0f)
-    val displayedRoutePoint=remember(routeGeneration,animatedRouteDistance,gpsFix?.speed) {
-        route?.let { routeProgressAtDistance(it.coordinates,predictedDisplayDistance).point }
+    LaunchedEffect(DriverLocation.tracking,routeGeneration,route) {
+        if(!DriverLocation.tracking && route==null) return@LaunchedEffect
+        var lastGeometryUpdate=0L
+        while(true) {
+            withFrameNanos {
+                val now=System.currentTimeMillis()
+                motionFrameTime=now
+                val activeRoute=route
+                val progress=routeProgress
+                if(activeRoute!=null && progress!=null) {
+                    val elapsed=((now-progress.timeMillis).coerceIn(0L,850L))/1000.0
+                    val speed=(gpsFix?.speed ?: 0f).coerceIn(0f,45f).toDouble()
+                    val predicted=(progress.distanceAlongMeters+speed*elapsed)
+                        .coerceAtMost(routeLengthMeters(activeRoute.coordinates))
+                    val next=maxOf(continuousRouteDistance,predicted)
+                    if(next-continuousRouteDistance>=0.025) continuousRouteDistance=next
+                    if(now-lastGeometryUpdate>=100L) {
+                        routeGeometryFrame++
+                        lastGeometryUpdate=now
+                    }
+                }
+            }
+        }
+    }
+    val animatedRouteDistance=continuousRouteDistance.toFloat()
+    val predictedDisplayDistance=continuousRouteDistance
+    val displayedRoutePoint=remember(routeGeneration,continuousRouteDistance,route) {
+        route?.let { routeProgressAtDistance(it.coordinates,continuousRouteDistance).point }
     }
     val gpsLatitudeTarget=(gpsFix?.latitude ?: 0.0).toFloat()
     val gpsLongitudeTarget=(gpsFix?.longitude ?: 0.0).toFloat()
-    val interpolatedGpsLatitude by animateFloatAsState(targetValue=gpsLatitudeTarget,animationSpec=spring(dampingRatio=Spring.DampingRatioNoBouncy,stiffness=210f),label="gps-interpolation-latitude")
-    val interpolatedGpsLongitude by animateFloatAsState(targetValue=gpsLongitudeTarget,animationSpec=spring(dampingRatio=Spring.DampingRatioNoBouncy,stiffness=210f),label="gps-interpolation-longitude")
+    val interpolatedGpsLatitude by animateFloatAsState(
+        targetValue=gpsLatitudeTarget,
+        animationSpec=spring(dampingRatio=Spring.DampingRatioNoBouncy,stiffness=210f),
+        label="gps-interpolation-latitude"
+    )
+    val interpolatedGpsLongitude by animateFloatAsState(
+        targetValue=gpsLongitudeTarget,
+        animationSpec=spring(dampingRatio=Spring.DampingRatioNoBouncy,stiffness=210f),
+        label="gps-interpolation-longitude"
+    )
     val smoothLatitude=(displayedRoutePoint?.first ?: interpolatedGpsLatitude.toDouble()).toFloat()
     val smoothLongitude=(displayedRoutePoint?.second ?: interpolatedGpsLongitude.toDouble()).toFloat()
     val currentSpeed=gpsFix?.speed ?: 0f
-    val rawHeading=route?.let { adaptiveRouteBearing(it.coordinates,predictedDisplayDistance,currentSpeed,gpsFix?.bearing ?: 0f) } ?: (gpsFix?.bearing ?: 0f)
-    var headingTarget by remember { mutableFloatStateOf(rawHeading) }
-    var headingDuration by remember { mutableIntStateOf(420) }
-    LaunchedEffect(rawHeading,currentSpeed) {
-        val delta=((rawHeading-headingTarget+540f)%360f)-180f
-        headingDuration=adaptiveHeadingTransitionMillis(currentSpeed,kotlin.math.abs(delta))
-        headingTarget += delta
-    }
-    // The same speed-adaptive heading drives the arrow and camera; no multi-second lag.
-    val smoothHeading by animateFloatAsState(
-        targetValue=headingTarget,
-        animationSpec=spring(dampingRatio=Spring.DampingRatioNoBouncy,stiffness=190f),
-        label="smooth-driver-heading"
-    )
+    // Route geometry is sampled ahead/behind the continuously advancing road position,
+    // so the arrow and camera begin turning progressively before reaching a bend.
+    val smoothHeading=route?.let {
+        adaptiveRouteBearing(it.coordinates,continuousRouteDistance,currentSpeed,gpsFix?.bearing ?: 0f)
+    } ?: (gpsFix?.bearing ?: 0f)
+
 
 
     DisposableEffect(context) {
@@ -604,7 +633,7 @@ private fun HamedDriverApp() {
                     LaunchedEffect(clusters,map,DriverLocation.current,orderActive,workActive) { map?.let { updateClusterSource(it,if(orderActive || !workActive) emptyList() else clusters,DriverLocation.current,3000.0) } }
                     LaunchedEffect(target,map) { map?.let { updateDestinationSource(it,target) } }
                     LaunchedEffect(smoothLatitude,smoothLongitude,smoothHeading,map,route,routeIndex,DriverLocation.current) { map?.let { m -> val raw=DriverLocation.current; val display=raw?.let { android.location.Location(it).apply { latitude=smoothLatitude.toDouble();longitude=smoothLongitude.toDouble() } }; updateUserSource(m,display,smoothHeading) } }
-                    LaunchedEffect(route,map,predictedDisplayDistance,orderActive,workActive,externalNavigationActive) { map?.let { m -> if(route!=null && (workActive || orderActive || externalNavigationActive)) updateRouteSources(m,route!!,predictedDisplayDistance,target) else clearRouteSources(m) } }
+                    LaunchedEffect(route,map,routeGeometryFrame,orderActive,workActive,externalNavigationActive) { map?.let { m -> if(route!=null && (workActive || orderActive || externalNavigationActive)) updateRouteSources(m,route!!,predictedDisplayDistance,target) else clearRouteSources(m) } }
 
                     Column(Modifier.align(Alignment.TopEnd).padding(12.dp),verticalArrangement=Arrangement.spacedBy(9.dp),horizontalAlignment=Alignment.End) {
                         if(workActive && !orderActive) GlowButton("⇄",if(arabic) "تبديل التجمع" else "Switch hotspot") {
