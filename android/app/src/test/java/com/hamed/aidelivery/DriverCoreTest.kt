@@ -243,6 +243,47 @@ class DriverCoreTest {
         assertEquals(-20f,shortestHeadingDelta(10f,350f),0.001f)
     }
 
+    @Test fun routeMotionPathPrecomputesAndInterpolatesTheRoadPolyline() {
+        val route=listOf(24.0 to 46.0,24.001 to 46.0,24.001 to 46.001)
+        val path=RouteMotionPath(route)
+        val half=path.progressAtDistance(path.lengthMeters*0.5)
+        assertTrue(path.lengthMeters>200.0)
+        assertTrue(half.segmentIndex in 0..1)
+        assertTrue(half.fraction in 0.0..1.0)
+        val (done,left)=path.splitAtDistance(half.distanceAlongMeters)
+        assertEquals(half.point,done.last())
+        assertEquals(half.point,left.first())
+    }
+
+    @Test fun continuousMotionRetargetingNeverTeleportsAtGpsFix() {
+        val motion=ContinuousNavigationMotion()
+        motion.reset(0.0,10f,350f,1_000L)
+        val before=motion.frame(1_700L)
+        motion.updateFix(8.0,10f,10f,1_700L)
+        val atFix=motion.frame(1_700L)
+        assertEquals(before.distanceAlongMeters,atFix.distanceAlongMeters,0.001)
+        assertEquals(before.heading,atFix.heading,0.001f)
+        val quarter=motion.frame(1_950L)
+        assertTrue(quarter.distanceAlongMeters>atFix.distanceAlongMeters)
+        assertTrue(quarter.distanceAlongMeters<atFix.distanceAlongMeters+5.0)
+        assertTrue(quarter.heading in 350f..360f || quarter.heading in 0f..10f)
+        val settled=motion.frame(2_400L)
+        assertTrue(settled.distanceAlongMeters>quarter.distanceAlongMeters)
+        assertTrue(settled.heading in 0f..20f)
+    }
+
+    @Test fun continuousMotionHandlesGpsCorrectionWithoutBreakingForwardMotion() {
+        val motion=ContinuousNavigationMotion()
+        motion.reset(100.0,7f,90f,10_000L)
+        val first=motion.frame(10_400L)
+        motion.updateFix(first.distanceAlongMeters-2.0,7f,92f,10_400L)
+        val atCorrection=motion.frame(10_400L)
+        val later=motion.frame(10_700L)
+        assertEquals(first.distanceAlongMeters,atCorrection.distanceAlongMeters,0.001)
+        assertTrue(later.distanceAlongMeters>atCorrection.distanceAlongMeters)
+        assertTrue(later.distanceAlongMeters<atCorrection.distanceAlongMeters+4.0)
+    }
+
     @Test fun gpsMotionFilterUsesFreshCompassWhenNearlyStationary() {
         val filter=GpsMotionFilter()
         filter.update(24.7136,46.6753,5f,1_000L,0f,0f)!!
