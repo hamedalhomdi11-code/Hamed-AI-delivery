@@ -238,6 +238,19 @@ class DriverCoreTest {
         assertTrue(adaptiveHeadingTransitionMillis(35f,15f) in 280..650)
     }
 
+    @Test fun compassHeadingWrapsAcrossNorthWithoutLargeReverseTurn() {
+        assertEquals(20f,shortestHeadingDelta(350f,10f),0.001f)
+        assertEquals(-20f,shortestHeadingDelta(10f,350f),0.001f)
+    }
+
+    @Test fun gpsMotionFilterUsesFreshCompassWhenNearlyStationary() {
+        val filter=GpsMotionFilter()
+        filter.update(24.7136,46.6753,5f,1_000L,0f,0f)!!
+        filter.setCompassHeading(10f,1_500L)
+        val next=filter.update(24.7136,46.6753,5f,1_700L,0f,0f)!!
+        assertTrue(next.bearing>0f && next.bearing<30f)
+    }
+
     @Test fun gpsMotionFilterKeepsPositionContinuous() {
         val filter=GpsMotionFilter()
         val a=filter.update(24.7136,46.6753,8f,1_000L,90f,8f)!!
