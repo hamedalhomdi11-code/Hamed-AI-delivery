@@ -293,6 +293,7 @@ private fun HamedDriverApp() {
         var lastMarkerFrame=0L
         var lastGeometryFrame=0L
         var lastUiFrame=0L
+        var lastCameraFixTime=Long.MIN_VALUE
         while(true) {
             withFrameNanos { frameNanos ->
                 val nowElapsed=SystemClock.elapsedRealtime()
@@ -308,25 +309,26 @@ private fun HamedDriverApp() {
                         val point=path.progressAtDistance(distance).point
                         val speed=(fix?.speed ?: 0f).coerceIn(0f,45f)
                         val heading=path.adaptiveBearing(distance,speed,motion.heading)
-                        if(activeMap!=null && latestFollowMe) {
+                        // Let MapLibre's native camera animator interpolate between accepted
+                        // GPS targets. Calling moveCamera on every frame bypassed its
+                        // easing and caused visible micro-stutters, especially while turning.
+                        if(activeMap!=null && latestFollowMe && fix!=null && fix.time!=lastCameraFixTime) {
                             val current=activeMap.cameraPosition
-                            activeMap.moveCamera(org.maplibre.android.camera.CameraUpdateFactory.newCameraPosition(
+                            activeMap.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.newCameraPosition(
                                 CameraPosition.Builder(current)
                                     .target(LatLng(point.first,point.second))
                                     .zoom(if(latestNavigationActive) maxOf(current.zoom,17.4) else current.zoom)
                                     .tilt(if(latestNavigationActive) 52.0 else current.tilt)
                                     .bearing((((heading%360f)+360f)%360f).toDouble())
                                     .build()
-                            ))
+                            ),780)
+                            lastCameraFixTime=fix.time
                         }
-                        if(activeMap!=null && frameNanos-lastMarkerFrame>=33_000_000L) {
-                            val display=fix?.let { android.location.Location(it).apply {
-                                latitude=point.first;longitude=point.second
-                            } }
-                            updateUserSource(activeMap,display,heading)
+                        if(activeMap!=null && frameNanos-lastMarkerFrame>=20_000_000L) {
+                            updateUserSourceFrame(activeMap,point.first,point.second,heading)
                             lastMarkerFrame=frameNanos
                         }
-                        if(frameNanos-lastGeometryFrame>=100_000_000L) {
+                        if(frameNanos-lastGeometryFrame>=200_000_000L) {
                             routeUiDistance=distance.toFloat()
                             routeGeometryFrame++
                             lastGeometryFrame=frameNanos
@@ -343,22 +345,20 @@ private fun HamedDriverApp() {
                     val speed=fix.speed.coerceIn(0f,45f)
                     val point=projectGpsCoordinate(fix.latitude,fix.longitude,fix.bearing,speed*age)
                     val heading=fix.bearing
-                    if(activeMap!=null && latestFollowMe) {
+                    if(activeMap!=null && latestFollowMe && fix.time!=lastCameraFixTime) {
                         val current=activeMap.cameraPosition
-                        activeMap.moveCamera(org.maplibre.android.camera.CameraUpdateFactory.newCameraPosition(
+                        activeMap.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.newCameraPosition(
                             CameraPosition.Builder(current)
                                 .target(LatLng(point.first,point.second))
                                 .zoom(if(latestNavigationActive) maxOf(current.zoom,17.4) else current.zoom)
                                 .tilt(if(latestNavigationActive) 52.0 else current.tilt)
                                 .bearing((((heading%360f)+360f)%360f).toDouble())
                                 .build()
-                        ))
+                        ),780)
+                        lastCameraFixTime=fix.time
                     }
-                    if(activeMap!=null && frameNanos-lastMarkerFrame>=33_000_000L) {
-                        val display=android.location.Location(fix).apply {
-                            latitude=point.first;longitude=point.second
-                        }
-                        updateUserSource(activeMap,display,heading)
+                    if(activeMap!=null && frameNanos-lastMarkerFrame>=20_000_000L) {
+                        updateUserSourceFrame(activeMap,point.first,point.second,heading)
                         lastMarkerFrame=frameNanos
                     }
                 }
@@ -1112,6 +1112,14 @@ private fun updateUserSource(map:MapLibreMap,location:Location?,heading:Float=0f
         .put("geometry",JSONObject().put("type","Point").put("coordinates",JSONArray().put(location.longitude).put(location.latitude)))
         .put("properties",JSONObject().put("bearing",heading)))
     map.style?.getSourceAs<GeoJsonSource>("hamed-user")?.setGeoJson(JSONObject().put("type","FeatureCollection").put("features",features).toString())
+}
+
+private fun updateUserSourceFrame(map:MapLibreMap,latitude:Double,longitude:Double,heading:Float) {
+    val feature=JSONObject().put("type","Feature")
+        .put("geometry",JSONObject().put("type","Point").put("coordinates",JSONArray().put(longitude).put(latitude)))
+        .put("properties",JSONObject().put("bearing",heading))
+    val collection=JSONObject().put("type","FeatureCollection").put("features",JSONArray().put(feature))
+    map.style?.getSourceAs<GeoJsonSource>("hamed-user")?.setGeoJson(collection.toString())
 }
 
 private fun updateDestinationSource(map:MapLibreMap,destination:RestaurantCluster?) {
