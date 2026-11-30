@@ -617,8 +617,10 @@ private fun HamedDriverApp() {
                         }
                         GlowButton("◎",if(arabic) "موقعي" else "My location") {
                             val loc=DriverLocation.current
-                            if(loc!=null) { val bearing=route?.let { routeBearing(it.coordinates,routeIndex,loc.bearing) } ?: loc.bearing; map?.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(LatLng(loc.latitude,loc.longitude)).zoom(17.4).tilt(52.0).bearing(bearing.toDouble()).build()),850) }
-                            else if(ContextCompat.checkSelfPermission(context,Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED || ContextCompat.checkSelfPermission(context,Manifest.permission.ACCESS_COARSE_LOCATION)==PackageManager.PERMISSION_GRANTED) DriverLocation.start(context)
+                            if(loc!=null) {
+                                // Use the same GPS/route-follow controller as normal navigation.
+                                followMe=true
+                            } else if(ContextCompat.checkSelfPermission(context,Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED || ContextCompat.checkSelfPermission(context,Manifest.permission.ACCESS_COARSE_LOCATION)==PackageManager.PERMISSION_GRANTED) DriverLocation.start(context)
                             else permission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION))
                         }
                         if(!orderActive) GlowButton("⌖",if(arabic) "التجمعات" else "Hotspots") { showPlaces=true }
