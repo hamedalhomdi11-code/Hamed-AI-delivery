@@ -450,8 +450,17 @@ private fun HamedDriverApp() {
             try {
                 val calculated=RiyadhRouter.route(loc.latitude,loc.longitude,destination.latitude,destination.longitude,english=!arabic,startBearing=initialBearing)
                 if(requestToken==routeRequestToken && target?.id==destination.id && (workActive || orderActive || externalNavigationActive)) {
+                    val currentFix=DriverLocation.current ?: loc
+                    val initialMatch=matchForwardRouteProgress(calculated.coordinates,currentFix.latitude,currentFix.longitude)
+                    val initialPath=RouteMotionPath(calculated.coordinates)
+                    val initialHeading=initialPath.adaptiveBearing(initialMatch.distanceAlongMeters,currentFix.speed,currentFix.bearing)
+                    val motionNow=System.currentTimeMillis()
+                    routeProgress=initialMatch.copy(timeMillis=motionNow)
+                    routeProgressMeters=initialMatch.distanceAlongMeters.toFloat()
+                    routeUiDistance=initialMatch.distanceAlongMeters.toFloat()
+                    motionAnimator.reset(initialMatch.distanceAlongMeters,currentFix.speed,initialHeading,motionNow)
                     route=calculated
-                    routeIndex=0
+                    routeIndex=initialMatch.segmentIndex
                     status=if(arabic) {
                         if(calculated.alternatives.isNotEmpty()) "تم العثور على مسار أمامي و${calculated.alternatives.size} مسارات بديلة" else "تم حساب المسار الأمامي"
                     } else {
