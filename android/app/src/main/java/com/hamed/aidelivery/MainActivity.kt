@@ -275,7 +275,7 @@ private fun HamedDriverApp() {
     val gpsFix=DriverLocation.current
     // Drive the map from a frame clock, not a new spring animation for every GPS fix.
     // GPS remains authoritative; short dead-reckoning only fills the gaps between fixes.
-    var motionFrameTime by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val latestGpsSpeed by rememberUpdatedState(gpsFix?.speed ?: 0f)
     var routeGeometryFrame by remember { mutableIntStateOf(0) }
     var continuousRouteDistance by remember(routeGeneration) {
         mutableStateOf(routeProgress?.distanceAlongMeters ?: 0.0)
@@ -286,12 +286,11 @@ private fun HamedDriverApp() {
         while(true) {
             withFrameNanos {
                 val now=System.currentTimeMillis()
-                motionFrameTime=now
                 val activeRoute=route
                 val progress=routeProgress
                 if(activeRoute!=null && progress!=null) {
                     val elapsed=((now-progress.timeMillis).coerceIn(0L,850L))/1000.0
-                    val speed=(gpsFix?.speed ?: 0f).coerceIn(0f,45f).toDouble()
+                    val speed=latestGpsSpeed.coerceIn(0f,45f).toDouble()
                     val predicted=(progress.distanceAlongMeters+speed*elapsed)
                         .coerceAtMost(routeLengthMeters(activeRoute.coordinates))
                     val next=maxOf(continuousRouteDistance,predicted)
