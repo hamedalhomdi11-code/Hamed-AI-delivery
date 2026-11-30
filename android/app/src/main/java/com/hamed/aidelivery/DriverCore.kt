@@ -180,6 +180,21 @@ data class FilteredGpsFix(val latitude:Double,val longitude:Double,val bearing:F
 /** Signed shortest turn from one compass heading to another, in [-180, 180]. */
 fun shortestHeadingDelta(from:Float,to:Float):Float = ((to-from+540f)%360f)-180f
 
+/** Great-circle projection used only to bridge short gaps between accepted GPS fixes. */
+fun projectGpsCoordinate(lat:Double,lon:Double,heading:Float,distanceMeters:Double):Pair<Double,Double> {
+    val distance=distanceMeters.coerceIn(0.0,75.0)
+    val radius=6_371_000.0
+    val bearing=Math.toRadians(heading.toDouble())
+    val latitude=Math.toRadians(lat)
+    val angular=distance/radius
+    val nextLatitude=asin(sin(latitude)*cos(angular)+cos(latitude)*sin(angular)*cos(bearing))
+    val nextLongitude=Math.toRadians(lon)+atan2(
+        sin(bearing)*sin(angular)*cos(latitude),
+        cos(angular)-sin(latitude)*sin(nextLatitude)
+    )
+    return Math.toDegrees(nextLatitude) to Math.toDegrees(nextLongitude)
+}
+
 /** Rejects implausible GPS jumps, predicts short motion, and smoothly corrects toward each accepted fix. */
 class GpsMotionFilter {
     private var initialized=false
