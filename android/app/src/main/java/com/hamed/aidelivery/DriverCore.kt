@@ -470,6 +470,124 @@ fun stabilizeForwardRouteProgress(
 fun routeLengthMeters(route:List<Pair<Double,Double>>):Double =
     if(route.size<2) 0.0 else routeCumulativeDistances(route).last()
 
+/**
+ * Immutable, precomputed route geometry for per-frame navigation.
+ * The old frame loop recalculated every segment distance repeatedly for each
+ * heading sample; this index computes cumulative distances once and uses binary search.
+ */
+class RouteMotionPath(val coordinates:List<Pair<Double,Double>>) {
+    private val cumulative=routeCumulativeDistances(coordinates)
+    val lengthMeters:Double get()=cumulative.lastOrNull() ?: 0.0
+
+    fun progressAtDistance(distanceMeters:Double):RouteProgress {
+        if(coordinates.isEmpty()) return RouteProgress(0,0.0,0.0,0.0 to 0.0,Double.MAX_VALUE)
+        if(coordinates.size==1) return RouteProgress(0,0.0,0.0,coordinates.first(),0.0)
+        val d=distanceMeters.coerceIn(0.0,lengthMeters)
+        var low=0
+        var high=cumulative.lastIndex
+        while(low<high) {
+            val mid=(low+high) ushr 1
+            if(cumulative[mid]<d) low=mid+1 else high=mid
+        }
+        val segment=(low-1).coerceIn(0,coordinates.lastIndex-1)
+        val segmentLength=(cumulative[segment+1]-cumulative[segment]).coerceAtLeast(0.000001)
+        val fraction=((d-cumulative[segment])/segmentLength).coerceIn(0.0,1.0)
+        val a=coordinates[segment];val b=coordinates[segment+1]
+        val point=(a.first+(b.first-a.first)*fraction) to (a.second+(b.second-a.second)*fraction)
+        return RouteProgress(segment,fraction,d,point,0.0)
+    }
+
+    fun bearingAtDistance(distanceMeters:Double,fallback:Float=0f):Float {
+        if(coordinates.size<2) return fallback
+        return routeBearing(coordinates,progressAtDistance(distanceMeters).segmentIndex,fallback)
+    }
+
+    fun adaptiveBearing(distanceMeters:Double,speedMetersPerSecond:Float,fallback:Float=0f):Float {
+        if(coordinates.size<2) return fallback
+        val speed=speedMetersPerSecond.coerceIn(0f,45f).toDouble()
+        val behind=(2.0+speed*0.18).coerceIn(2.0,8.0)
+        val ahead=(5.0+speed*0.72).coerceIn(5.0,22.0)
+        val samples=listOf(
+            (distanceMeters-behind) to 0.6,
+            (distanceMeters-behind*0.45) to 1.0,
+            distanceMeters to 2.0,
+            (distanceMeters+ahead*0.25) to 2.0,
+            (distanceMeters+ahead*0.62) to 1.2,
+            (distanceMeters+ahead) to 0.6
+        )
+        var x=0.0
+        var y=0.0
+        for((sampleDistance,weight) in samples) {
+            val angle=Math.toRadians(bearingAtDistance(sampleDistance,fallback).toDouble())
+            x+=kotlin.math.sin(angle)*weight
+            y+=kotlin.math.cos(angle)*weight
+        }
+        if(kotlin.math.hypot(x,y)<1e-8) return bearingAtDistance(distanceMeters,fallback)
+        return ((Math.toDegrees(kotlin.math.atan2(x,y))+360.0)%360.0).toFloat()
+    }
+
+    fun splitAtDistance(distanceMeters:Double):Pair<List<Pair<Double,Double>>,List<Pair<Double,Double>>> {
+        if(coordinates.isEmpty()) return emptyList<Pair<Double,Double>>() to emptyList()
+        if(coordinates.size==1) return coordinates to coordinates
+        val progress=progressAtDistance(distanceMeters)
+        return (coordinates.take(progress.segmentIndex+1)+progress.point) to
+            (listOf(progress.point)+coordinates.drop(progress.segmentIndex+1))
+    }
+}
+
+data class ContinuousMotionFrame(val distanceAlongMeters:Double,val heading:Float)
+
+/**
+ * Frame-clock motion predictor. A GPS fix retargets the current predicted trajectory;
+ * it never teleports the displayed position. Small corrections are eased over 650 ms
+ * while velocity continues between fixes.
+ */
+class ContinuousNavigationMotion {
+    private var initialized=false
+    private var anchorDistance=0.0
+    private var anchorHeading=0f
+    private var anchorSpeed=0.0
+    private var anchorTimeMillis=0L
+    private var distanceCorrection=0.0
+    private var headingCorrection=0f
+    private val correctionDurationSeconds=0.65
+
+    @Synchronized fun reset(distanceMeters:Double,speedMetersPerSecond:Float,heading:Float,timeMillis:Long) {
+        initialized=true
+        anchorDistance=distanceMeters.coerceAtLeast(0.0)
+        anchorHeading=((heading%360f)+360f)%360f
+        anchorSpeed=speedMetersPerSecond.coerceIn(0f,45f).toDouble()
+        anchorTimeMillis=timeMillis
+        distanceCorrection=0.0
+        headingCorrection=0f
+    }
+
+    @Synchronized fun updateFix(distanceMeters:Double,speedMetersPerSecond:Float,heading:Float,timeMillis:Long) {
+        if(!initialized) {
+            reset(distanceMeters,speedMetersPerSecond,heading,timeMillis)
+            return
+        }
+        val current=frame(timeMillis)
+        anchorDistance=current.distanceAlongMeters
+        anchorHeading=current.heading
+        anchorTimeMillis=timeMillis
+        anchorSpeed=speedMetersPerSecond.coerceIn(0f,45f).toDouble()
+        val maxCorrection=maxOf(3.0,anchorSpeed*0.9+2.0)
+        distanceCorrection=(distanceMeters.coerceAtLeast(0.0)-anchorDistance).coerceIn(-maxCorrection,maxCorrection)
+        headingCorrection=shortestHeadingDelta(anchorHeading,((heading%360f)+360f)%360f)
+    }
+
+    @Synchronized fun frame(timeMillis:Long):ContinuousMotionFrame {
+        if(!initialized) return ContinuousMotionFrame(0.0,0f)
+        val elapsed=((timeMillis-anchorTimeMillis).coerceAtLeast(0L)/1000.0).coerceAtMost(1.5)
+        val progress=(elapsed/correctionDurationSeconds).coerceIn(0.0,1.0)
+        val eased=progress*progress*(3.0-2.0*progress)
+        val distance=anchorDistance+anchorSpeed*elapsed+distanceCorrection*eased
+        val heading=((anchorHeading+headingCorrection*eased)%360f+360f)%360f
+        return ContinuousMotionFrame(distance.coerceAtLeast(0.0),heading)
+    }
+}
+
 fun matchForwardRouteProgress(route:List<Pair<Double,Double>>,latitude:Double,longitude:Double,previous:RouteProgress?=null):RouteProgress {
     if(route.isEmpty()) return RouteProgress(0,0.0,0.0,latitude to longitude,Double.MAX_VALUE)
     if(route.size==1) return RouteProgress(0,0.0,0.0,route.first(),ClusterEngine.distance(latitude,longitude,route[0].first,route[0].second))
