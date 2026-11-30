@@ -291,7 +291,7 @@ private fun HamedDriverApp() {
         headingTarget += delta
     }
     // Rotation starts only when the animated arrow enters the next segment.
-    val smoothHeading by animateFloatAsState(targetValue=headingTarget,animationSpec=tween(260),label="smooth-driver-heading")
+    val smoothHeading by animateFloatAsState(targetValue=headingTarget,animationSpec=tween(2300,easing=LinearEasing),label="smooth-driver-heading")
 
 
     DisposableEffect(context) {
