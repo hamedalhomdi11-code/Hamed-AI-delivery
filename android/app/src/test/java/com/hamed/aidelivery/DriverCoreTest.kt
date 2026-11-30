@@ -204,4 +204,16 @@ class DriverCoreTest {
         assertEquals(a.longitude,b.longitude,0.0000001)
     }
 
+    @Test fun predictionConnectorAndManeuverWindowAreBounded() {
+        assertEquals(102.0,predictedRouteDisplayDistance(100.0,8f),0.001)
+        assertEquals(122.5,predictedRouteDisplayDistance(100.0,45f,2.0),0.001)
+        val end=24.7136 to 46.6753; val dest=24.7140 to 46.6753
+        assertEquals(2,buildDestinationApproachConnector(end,dest)?.size ?: 0)
+        assertTrue(buildDestinationApproachConnector(end,24.72 to 46.69)==null)
+        val points=listOf(24.0 to 46.0,24.001 to 46.0,24.002 to 46.0,24.003 to 46.0)
+        val r=RoutePlan(points,routeLengthMeters(points),60.0,listOf(RouteInstruction("1",24.001,46.0,1),RouteInstruction("2",24.002,46.0,2),RouteInstruction("3",24.003,46.0,3)))
+        assertTrue(upcomingRouteManeuvers(r,routeLengthMeters(points)*.40,180.0).none{it.text=="1"})
+        assertTrue(upcomingRouteManeuvers(r,routeLengthMeters(points)*.40,180.0).any{it.text=="2"})
+    }
+
 }

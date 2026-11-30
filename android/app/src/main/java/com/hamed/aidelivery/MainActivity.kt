@@ -232,6 +232,7 @@ private fun HamedDriverApp() {
     var routeRequestToken by remember { mutableIntStateOf(0) }
     var spokenInstructionIndex by remember { mutableIntStateOf(-1) }
     var speechEngine by remember { mutableStateOf<TextToSpeech?>(null) }
+    var speechReady by remember { mutableStateOf(false) }
     var offlineBusy by remember { mutableStateOf(false) }
     var offlineProgress by remember { mutableIntStateOf(0) }
     var offlineStatus by remember { mutableStateOf("") }
@@ -244,8 +245,9 @@ private fun HamedDriverApp() {
     val animatedRouteDistance=androidx.compose.runtime.key(routeGeneration) {
         animateFloatAsState(targetValue=routeProgressMeters,animationSpec=tween(360),label="forward-route-progress").value
     }
-    val displayedRoutePoint=remember(routeGeneration,animatedRouteDistance) {
-        route?.let { routeProgressAtDistance(it.coordinates,animatedRouteDistance.toDouble()).point }
+    val predictedDisplayDistance=predictedRouteDisplayDistance(animatedRouteDistance.toDouble(),gpsFix?.speed ?: 0f)
+    val displayedRoutePoint=remember(routeGeneration,animatedRouteDistance,gpsFix?.speed) {
+        route?.let { routeProgressAtDistance(it.coordinates,predictedDisplayDistance).point }
     }
     val gpsLatitudeTarget=(gpsFix?.latitude ?: 0.0).toFloat()
     val gpsLongitudeTarget=(gpsFix?.longitude ?: 0.0).toFloat()
@@ -286,12 +288,26 @@ private fun HamedDriverApp() {
 
     DisposableEffect(context) {
         lateinit var engine:TextToSpeech
-        engine=TextToSpeech(context) { result -> if(result==TextToSpeech.SUCCESS) engine.language=if(arabic) Locale("ar","SA") else Locale.US }
+        engine=TextToSpeech(context) { result ->
+            if(result==TextToSpeech.SUCCESS) {
+                val preferred=if(arabic) Locale("ar","SA") else Locale.US
+                val fallback=if(arabic) Locale("ar") else Locale.UK
+                val chosen=if(engine.isLanguageAvailable(preferred)>=TextToSpeech.LANG_AVAILABLE) preferred else fallback
+                speechReady=engine.isLanguageAvailable(chosen)>=TextToSpeech.LANG_AVAILABLE
+                if(speechReady) { engine.language=chosen;engine.setSpeechRate(1.0f);engine.setPitch(1.0f) }
+            } else speechReady=false
+        }
         speechEngine=engine
-        onDispose { engine.stop();engine.shutdown();speechEngine=null }
+        onDispose { speechReady=false;engine.stop();engine.shutdown();speechEngine=null }
     }
     LaunchedEffect(speechEngine,arabic) {
-        speechEngine?.language=if(arabic) Locale("ar","SA") else Locale.US
+        speechEngine?.let { engine ->
+            val preferred=if(arabic) Locale("ar","SA") else Locale.US
+            val fallback=if(arabic) Locale("ar") else Locale.UK
+            val chosen=if(engine.isLanguageAvailable(preferred)>=TextToSpeech.LANG_AVAILABLE) preferred else fallback
+            speechReady=engine.isLanguageAvailable(chosen)>=TextToSpeech.LANG_AVAILABLE
+            if(speechReady) engine.language=chosen
+        }
     }
 
     fun recalculate(additionalExcluded:Set<String> = emptySet()) {
@@ -451,7 +467,7 @@ private fun HamedDriverApp() {
             kotlinx.coroutines.delay(1000)
         }
     }
-    LaunchedEffect(DriverLocation.current?.latitude,DriverLocation.current?.longitude) {
+    LaunchedEffect(DriverLocation.current?.latitude,DriverLocation.current?.longitude,voiceEnabled,speechReady) {
         val loc=DriverLocation.current ?: return@LaunchedEffect
         recalculate()
         route?.let { r ->
@@ -463,8 +479,12 @@ private fun HamedDriverApp() {
 
             val next=r.instructions.firstOrNull { it.atRouteIndex>=routeIndex && it.atRouteIndex>spokenInstructionIndex }
             if(next!=null && ClusterEngine.distance(loc.latitude,loc.longitude,next.latitude,next.longitude)<260.0) {
-                if(voiceEnabled) { val spoken=if(arabic) comicArabic(next.text) else comicEnglish(next.text); speechEngine?.speak(spoken,TextToSpeech.QUEUE_FLUSH,null,"maneuver-"+next.atRouteIndex) }
-                spokenInstructionIndex=next.atRouteIndex
+                if(!voiceEnabled) spokenInstructionIndex=next.atRouteIndex
+                else if(speechReady) {
+                    val spoken=if(arabic) comicArabic(next.text) else comicEnglish(next.text)
+                    val result=speechEngine?.speak(spoken,TextToSpeech.QUEUE_FLUSH,null,"maneuver-"+next.atRouteIndex)
+                    if(result==TextToSpeech.SUCCESS) spokenInstructionIndex=next.atRouteIndex
+                }
             }
             val deviation=maxOf(nearestRouteDistance(r.coordinates,loc.latitude,loc.longitude),progress.deviationMeters)
             offRouteCount=if(deviation>OffRouteRules.CONSECUTIVE_DEVIATION_METERS && loc.accuracy<=35f) offRouteCount+1 else 0
@@ -529,7 +549,7 @@ private fun HamedDriverApp() {
                     LaunchedEffect(clusters,map,DriverLocation.current,orderActive,workActive) { map?.let { updateClusterSource(it,if(orderActive || !workActive) emptyList() else clusters,DriverLocation.current,3000.0) } }
                     LaunchedEffect(target,map) { map?.let { updateDestinationSource(it,target) } }
                     LaunchedEffect(smoothLatitude,smoothLongitude,smoothHeading,map,route,routeIndex,DriverLocation.current) { map?.let { m -> val raw=DriverLocation.current; val display=raw?.let { android.location.Location(it).apply { latitude=smoothLatitude.toDouble();longitude=smoothLongitude.toDouble() } }; updateUserSource(m,display,smoothHeading) } }
-                    LaunchedEffect(route,map,routeProgressMeters,orderActive,workActive,externalNavigationActive) { map?.let { m -> if(route!=null && (workActive || orderActive || externalNavigationActive)) updateRouteSources(m,route!!,routeProgressMeters.toDouble()) else clearRouteSources(m) } }
+                    LaunchedEffect(route,map,routeProgressMeters,orderActive,workActive,externalNavigationActive) { map?.let { m -> if(route!=null && (workActive || orderActive || externalNavigationActive)) updateRouteSources(m,route!!,routeProgressMeters.toDouble(),target) else clearRouteSources(m) } }
 
                     Column(Modifier.align(Alignment.TopEnd).padding(12.dp),verticalArrangement=Arrangement.spacedBy(9.dp),horizontalAlignment=Alignment.End) {
                         if(workActive && !orderActive) GlowButton("⇄",if(arabic) "تبديل التجمع" else "Switch hotspot") {
@@ -916,10 +936,14 @@ private fun addMapLayers(style:Style) {
     style.addSource(GeoJsonSource("hamed-done",empty))
     style.addSource(GeoJsonSource("hamed-left",empty))
     style.addSource(GeoJsonSource("hamed-alternatives",empty))
+    style.addSource(GeoJsonSource("hamed-destination-approach",empty))
+    style.addSource(GeoJsonSource("hamed-maneuvers",empty))
     style.addLayer(CircleLayer("hamed-cluster-glow","hamed-clusters").withProperties(circleRadius(17f),circleColor("#18E6FF"),circleOpacity(.22f)))
     style.addLayer(CircleLayer("hamed-cluster-dot","hamed-clusters").withProperties(circleRadius(7f),circleColor("#087BFF"),circleStrokeColor("#FFFFFF"),circleStrokeWidth(2f)))
     style.addLayer(LineLayer("hamed-route-alternatives","hamed-alternatives").withProperties(lineColor("#AAB8CF"),lineWidth(4f),lineCap("round"),lineJoin("round"),org.maplibre.android.style.layers.PropertyFactory.lineOpacity(0.38f)))
     style.addLayer(LineLayer("hamed-route-left","hamed-left").withProperties(lineColor("#087BFF"),lineWidth(6f),lineCap("round"),lineJoin("round")))
+    style.addLayer(LineLayer("hamed-destination-approach","hamed-destination-approach").withProperties(lineColor("#FF3755"),lineWidth(3.5f),lineCap("round"),lineJoin("round")))
+    style.addLayer(SymbolLayer("hamed-maneuver-arrows","hamed-maneuvers").withProperties(iconImage("hamed-driver-arrow"),iconSize(0.30f),iconRotate(Expression.get("bearing")),iconRotationAlignment("map"),iconAllowOverlap(true),iconIgnorePlacement(true)))
     style.addLayer(LineLayer("hamed-route-done","hamed-done").withProperties(lineColor("#18E6FF"),lineWidth(6f),lineCap("round"),lineJoin("round")))
     style.addLayer(CircleLayer("hamed-user-halo","hamed-user").withProperties(circleRadius(15f),circleColor("#18E6FF"),circleOpacity(.22f)))
     style.addLayer(SymbolLayer("hamed-user-arrow","hamed-user").withProperties(
@@ -966,9 +990,11 @@ private fun clearRouteSources(map:MapLibreMap) {
     map.style?.getSourceAs<GeoJsonSource>("hamed-done")?.setGeoJson(empty)
     map.style?.getSourceAs<GeoJsonSource>("hamed-left")?.setGeoJson(empty)
     map.style?.getSourceAs<GeoJsonSource>("hamed-alternatives")?.setGeoJson(empty)
+    map.style?.getSourceAs<GeoJsonSource>("hamed-destination-approach")?.setGeoJson(empty)
+    map.style?.getSourceAs<GeoJsonSource>("hamed-maneuvers")?.setGeoJson(empty)
 }
 
-private fun updateRouteSources(map:MapLibreMap,route:RoutePlan,progressMeters:Double) {
+private fun updateRouteSources(map:MapLibreMap,route:RoutePlan,progressMeters:Double,destination:RestaurantCluster?=null) {
     val points=route.coordinates
     if(points.size<2) { clearRouteSources(map);return }
     val progress=routeProgressAtDistance(points,progressMeters)
@@ -991,4 +1017,13 @@ private fun updateRouteSources(map:MapLibreMap,route:RoutePlan,progressMeters:Do
     route.alternatives.forEach { alternative -> feature(alternative.coordinates)?.let(alternativeFeatures::put) }
     val alternatives=JSONObject().put("type","FeatureCollection").put("features",alternativeFeatures)
     map.style?.getSourceAs<GeoJsonSource>("hamed-alternatives")?.setGeoJson(alternatives.toString())
+    val connector=destination?.let { buildDestinationApproachConnector(points.last(),it.latitude to it.longitude) }
+    val connectorJson=JSONObject().put("type","FeatureCollection").put("features",JSONArray().apply { connector?.let { feature(it)?.let(::put) } })
+    map.style?.getSourceAs<GeoJsonSource>("hamed-destination-approach")?.setGeoJson(connectorJson.toString())
+    val maneuverFeatures=JSONArray()
+    upcomingRouteManeuvers(route,progressMeters).forEach { maneuver ->
+        val index=maneuver.atRouteIndex.coerceIn(0,points.lastIndex);val point=points[index]
+        maneuverFeatures.put(JSONObject().put("type","Feature").put("geometry",JSONObject().put("type","Point").put("coordinates",JSONArray().put(point.second).put(point.first))).put("properties",JSONObject().put("bearing",routeBearing(points,index))))
+    }
+    map.style?.getSourceAs<GeoJsonSource>("hamed-maneuvers")?.setGeoJson(JSONObject().put("type","FeatureCollection").put("features",maneuverFeatures).toString())
 }

@@ -358,6 +358,22 @@ fun routeProgressAtDistance(route:List<Pair<Double,Double>>,distanceMeters:Doubl
     return RouteProgress(segment,fraction,d,point,0.0)
 }
 
+/** Visual-only prediction bounded along the actual route polyline. */
+fun predictedRouteDisplayDistance(progressMeters:Double,speedMetersPerSecond:Float,horizonSeconds:Double=0.25):Double {
+ val horizon=horizonSeconds.coerceIn(0.0,0.5); val speed=speedMetersPerSecond.coerceIn(0f,45f).toDouble()
+ return progressMeters.coerceAtLeast(0.0)+speed*horizon
+}
+fun buildDestinationApproachConnector(routeEnd:Pair<Double,Double>,destination:Pair<Double,Double>,maxDistanceMeters:Double=350.0):List<Pair<Double,Double>>? {
+ val gap=ClusterEngine.distance(routeEnd.first,routeEnd.second,destination.first,destination.second)
+ if(!gap.isFinite() || gap<2.0 || gap>maxDistanceMeters.coerceAtLeast(2.0)) return null
+ return listOf(routeEnd,destination)
+}
+fun upcomingRouteManeuvers(route:RoutePlan,progressMeters:Double,lookAheadMeters:Double=500.0):List<RouteInstruction> {
+ if(route.coordinates.size<2) return emptyList()
+ val cumulative=routeCumulativeDistances(route.coordinates)
+ return route.instructions.filter { i -> val index=i.atRouteIndex; if(index !in cumulative.indices) false else { val ahead=cumulative[index]-progressMeters.coerceAtLeast(0.0); ahead>=-8.0 && ahead<=lookAheadMeters.coerceAtLeast(0.0) } }
+}
+
 fun routeLengthMeters(route:List<Pair<Double,Double>>):Double =
     if(route.size<2) 0.0 else routeCumulativeDistances(route).last()
 
