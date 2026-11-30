@@ -29,6 +29,8 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.Spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -272,7 +274,7 @@ private fun HamedDriverApp() {
     val gpsFix=DriverLocation.current
     // The arrow and route-colour split share one animated distance along the same polyline.
     val animatedRouteDistance=androidx.compose.runtime.key(routeGeneration) {
-        animateFloatAsState(targetValue=routeProgressMeters,animationSpec=tween(750,easing=LinearEasing),label="forward-route-progress").value
+        animateFloatAsState(targetValue=routeProgressMeters,animationSpec=spring(dampingRatio=Spring.DampingRatioNoBouncy,stiffness=230f),label="forward-route-progress").value
     }
     val predictedDisplayDistance=predictedRouteDisplayDistance(animatedRouteDistance.toDouble(),gpsFix?.speed ?: 0f)
     val displayedRoutePoint=remember(routeGeneration,animatedRouteDistance,gpsFix?.speed) {
@@ -280,8 +282,8 @@ private fun HamedDriverApp() {
     }
     val gpsLatitudeTarget=(gpsFix?.latitude ?: 0.0).toFloat()
     val gpsLongitudeTarget=(gpsFix?.longitude ?: 0.0).toFloat()
-    val interpolatedGpsLatitude by animateFloatAsState(targetValue=gpsLatitudeTarget,animationSpec=tween(700),label="gps-interpolation-latitude")
-    val interpolatedGpsLongitude by animateFloatAsState(targetValue=gpsLongitudeTarget,animationSpec=tween(700),label="gps-interpolation-longitude")
+    val interpolatedGpsLatitude by animateFloatAsState(targetValue=gpsLatitudeTarget,animationSpec=spring(dampingRatio=Spring.DampingRatioNoBouncy,stiffness=210f),label="gps-interpolation-latitude")
+    val interpolatedGpsLongitude by animateFloatAsState(targetValue=gpsLongitudeTarget,animationSpec=spring(dampingRatio=Spring.DampingRatioNoBouncy,stiffness=210f),label="gps-interpolation-longitude")
     val smoothLatitude=(displayedRoutePoint?.first ?: interpolatedGpsLatitude.toDouble()).toFloat()
     val smoothLongitude=(displayedRoutePoint?.second ?: interpolatedGpsLongitude.toDouble()).toFloat()
     val currentSpeed=gpsFix?.speed ?: 0f
@@ -296,7 +298,7 @@ private fun HamedDriverApp() {
     // The same speed-adaptive heading drives the arrow and camera; no multi-second lag.
     val smoothHeading by animateFloatAsState(
         targetValue=headingTarget,
-        animationSpec=tween(headingDuration,easing=FastOutSlowInEasing),
+        animationSpec=spring(dampingRatio=Spring.DampingRatioNoBouncy,stiffness=190f),
         label="smooth-driver-heading"
     )
 
@@ -502,11 +504,12 @@ private fun HamedDriverApp() {
             kotlinx.coroutines.delay(1000)
         }
     }
-    LaunchedEffect(DriverLocation.current?.latitude,DriverLocation.current?.longitude,routeProgressMeters,gpsFix?.speed,voiceEnabled,speechReady) {
+    LaunchedEffect(DriverLocation.current?.latitude,DriverLocation.current?.longitude,gpsFix?.speed,route,voiceEnabled,speechReady) {
         val loc=DriverLocation.current ?: return@LaunchedEffect
         recalculate()
         route?.let { r ->
-            val progress=matchForwardRouteProgress(r.coordinates,loc.latitude,loc.longitude,routeProgress)
+            val matched=matchForwardRouteProgress(r.coordinates,loc.latitude,loc.longitude,routeProgress)
+            val progress=stabilizeForwardRouteProgress(r.coordinates,routeProgress,matched,loc.speed,loc.accuracy,loc.time)
             routeProgress=progress
             routeIndex=progress.segmentIndex
             routeProgressMeters=progress.distanceAlongMeters.toFloat()
