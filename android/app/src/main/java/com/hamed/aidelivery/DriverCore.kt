@@ -14,7 +14,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.math.*
 import java.net.URLDecoder
 
-data class FoodPlace(val id:String,val name:String,val latitude:Double,val longitude:Double,val kind:String,val cuisine:String="",val openingHours:String="",val deliveryCapable:Boolean=false,val takeawayCapable:Boolean=false)
+data class FoodPlace(val id:String,val name:String,val latitude:Double,val longitude:Double,val kind:String,val cuisine:String="",val openingHours:String="",val deliveryCapable:Boolean=false,val takeawayCapable:Boolean=false,val priorityTier:Int=3,val brandId:String="")
 data class RiyadhNeighborhood(val id:String,val name:String,val latitude:Double,val longitude:Double,val kind:String)
 data class RestaurantCluster(val id:String,val latitude:Double,val longitude:Double,val places:List<FoodPlace>,val score:Double,val neighborhood:String="",val radiusMeters:Double=0.0,val clusterName:String="") {
     val count:Int get()=places.size
@@ -77,7 +77,7 @@ object DriverDatabase {
     fun restaurantClusters(originLat:Double,originLon:Double,excluded:Set<String>):List<RestaurantCluster> {
         return cachedClusters.asSequence().filter { it.id !in excluded }.map { cluster ->
             val distance=ClusterEngine.distance(originLat,originLon,cluster.latitude,cluster.longitude)
-            val score=CourierRules.hotspotScore(cluster.count,cluster.radiusMeters,distance)
+            val score=CourierRules.priorityHotspotScore(cluster.places,cluster.radiusMeters,distance)
             cluster.copy(score=score)
         }.sortedByDescending { it.score }.toList()
     }
@@ -85,17 +85,20 @@ object DriverDatabase {
         val grouped=LinkedHashMap<String,MutableList<FoodPlace>>()
         val metadata=HashMap<String,RiyadhClusterMeta>()
         val sql="""SELECT c.cluster_id,c.center_latitude,c.center_longitude,c.radius_m,c.district,c.name,
-                    p.id,COALESCE(p.name_ar,p.name),p.latitude,p.longitude,p.category
+                    p.id,COALESCE(p.name_ar,p.name),p.latitude,p.longitude,p.category,
+                    COALESCE(b.priority_tier,3),COALESCE(b.id,'')
                    FROM food_density_clusters_v3 c
                    JOIN food_density_cluster_members_v3 m ON m.cluster_id=c.cluster_id
                    JOIN places p ON p.id=m.place_id
+                   LEFT JOIN brand_place_links bl ON bl.place_id=p.id
+                   LEFT JOIN brands b ON b.id=bl.brand_id
                    WHERE c.category='restaurant' AND p.is_active=1
                    ORDER BY c.cluster_id"""
         db.rawQuery(sql,null).use { c ->
             while(c.moveToNext()) {
                 val id=c.getString(0)
                 if(!metadata.containsKey(id)) metadata[id]=RiyadhClusterMeta(c.getDouble(1),c.getDouble(2),c.getDouble(3),c.getString(4).orEmpty(),c.getString(5).orEmpty())
-                grouped.getOrPut(id){mutableListOf()}.add(FoodPlace(c.getString(6),c.getString(7),c.getDouble(8),c.getDouble(9),c.getString(10)))
+                grouped.getOrPut(id){mutableListOf()}.add(FoodPlace(c.getString(6),c.getString(7),c.getDouble(8),c.getDouble(9),c.getString(10),priorityTier=c.getInt(11),brandId=c.getString(12)))
             }
         }
         return grouped.mapNotNull { (id,members) ->
@@ -241,6 +244,24 @@ object CourierRules {
         val density=ln(count.toDouble()+1.0)
         val compactness=1.0/(1.0+(radiusMeters/300.0).coerceAtLeast(0.0))
         return density*compactness*1000.0/(distanceMeters.coerceAtLeast(0.0)+500.0)
+    }
+
+    /**
+     * Brand recognition is a public-directory signal, not a live-demand estimate.
+     * Only branches linked by the database's exact alias/source-brand matching are counted.
+     * Tier 1/2 brands can outweigh a nearer cluster of unclassified venues, while distance,
+     * compactness and cluster size remain in the base score.
+     */
+    fun priorityHotspotScore(places:List<FoodPlace>,radiusMeters:Double,distanceMeters:Double):Double {
+        if(places.isEmpty()) return 0.0
+        val tier1=places.count { it.priorityTier==1 }
+        val tier2=places.count { it.priorityTier==2 }
+        val tier3=places.count { it.priorityTier==3 && it.brandId.isNotBlank() }
+        val knownBrands=places.filter { it.priorityTier in 1..3 && it.brandId.isNotBlank() }
+            .map { it.brandId }.distinct().size
+        val distinctBonus=(knownBrands-1).coerceAtLeast(0)*0.35
+        val multiplier=1.0+tier1*2.5+tier2*1.25+tier3*0.10+distinctBonus
+        return hotspotScore(places.size,radiusMeters,distanceMeters)*multiplier
     }
 }
 
