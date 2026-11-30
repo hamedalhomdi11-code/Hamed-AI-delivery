@@ -23,7 +23,7 @@ data class RestaurantCluster(val id:String,val latitude:Double,val longitude:Dou
 data class RouteInstruction(val text:String,val latitude:Double,val longitude:Double,val atRouteIndex:Int)
 data class RouteAlternative(val coordinates:List<Pair<Double,Double>>,val distanceMeters:Double,val durationSeconds:Double)
 data class RoutePlan(val coordinates: List<Pair<Double, Double>>,val distanceMeters: Double,val durationSeconds: Double,val instructions:List<RouteInstruction> = emptyList(),val alternatives:List<RouteAlternative> = emptyList())
-data class RouteProgress(val segmentIndex:Int,val fraction:Double,val distanceAlongMeters:Double,val point:Pair<Double,Double>,val deviationMeters:Double)
+data class RouteProgress(val segmentIndex:Int,val fraction:Double,val distanceAlongMeters:Double,val point:Pair<Double,Double>,val deviationMeters:Double,val timeMillis:Long=0L)
 
 data class RiyadhDatabaseStats(val totalRecords:Int,val activePlaces:Int,val restaurants:Int,val restaurantClusters:Int,val compactHotspots:Int,val districts:Int)
 private data class RiyadhClusterMeta(val latitude:Double,val longitude:Double,val radius:Double,val district:String,val name:String)
@@ -177,6 +177,24 @@ object RiyadhFoodSource {
 
 data class FilteredGpsFix(val latitude:Double,val longitude:Double,val bearing:Float,val speed:Float,val accuracy:Float,val timeMillis:Long)
 
+/** Signed shortest turn from one compass heading to another, in [-180, 180]. */
+fun shortestHeadingDelta(from:Float,to:Float):Float = ((to-from+540f)%360f)-180f
+
+/** Great-circle projection used only to bridge short gaps between accepted GPS fixes. */
+fun projectGpsCoordinate(lat:Double,lon:Double,heading:Float,distanceMeters:Double):Pair<Double,Double> {
+    val distance=distanceMeters.coerceIn(0.0,75.0)
+    val radius=6_371_000.0
+    val bearing=Math.toRadians(heading.toDouble())
+    val latitude=Math.toRadians(lat)
+    val angular=distance/radius
+    val nextLatitude=asin(sin(latitude)*cos(angular)+cos(latitude)*sin(angular)*cos(bearing))
+    val nextLongitude=Math.toRadians(lon)+atan2(
+        sin(bearing)*sin(angular)*cos(latitude),
+        cos(angular)-sin(latitude)*sin(nextLatitude)
+    )
+    return Math.toDegrees(nextLatitude) to Math.toDegrees(nextLongitude)
+}
+
 /** Rejects implausible GPS jumps, predicts short motion, and smoothly corrects toward each accepted fix. */
 class GpsMotionFilter {
     private var initialized=false
@@ -187,6 +205,13 @@ class GpsMotionFilter {
     private var lastTime=0L
     private var lastRawLat=0.0
     private var lastRawLon=0.0
+    private var compassBearing:Float?=null
+    private var compassTimestamp=0L
+
+    /** Feed Android's rotation-vector heading; stale readings are ignored automatically. */
+    @Synchronized fun setCompassHeading(heading:Float,timeMillis:Long) {
+        if(heading.isFinite()) { compassBearing=(heading%360f+360f)%360f; compassTimestamp=timeMillis }
+    }
 
     @Synchronized fun update(rawLatitude:Double,rawLongitude:Double,accuracy:Float,timeMillis:Long,rawBearing:Float?=null,rawSpeed:Float?=null):FilteredGpsFix? {
         if(!rawLatitude.isFinite() || !rawLongitude.isFinite() || rawLatitude !in -90.0..90.0 || rawLongitude !in -180.0..180.0) return null
@@ -202,15 +227,39 @@ class GpsMotionFilter {
         val measured=ClusterEngine.distance(lastRawLat,lastRawLon,rawLatitude,rawLongitude)
         val plausible=(maxOf(35.0,(speed.coerceAtLeast(2f)*dt*2.8)+accuracy*1.8)).coerceAtMost(180.0)
         if(dt<4.0 && measured>plausible) return snapshot(accuracy,timeMillis)
-        val derivedSpeed=(rawSpeed ?: (measured/dt.coerceAtLeast(0.2)).coerceIn(0.0,45.0).toFloat()).coerceIn(0f,45f)
-        val measuredBearing=if(rawBearing!=null && derivedSpeed>1.0f) rawBearing else bearingBetweenGps(lastRawLat,lastRawLon,rawLatitude,rawLongitude)
-        val weight=(0.22 + ((35f-accuracy.coerceIn(5f,35f))/90f).toDouble()).coerceIn(0.22,0.55)
-        val predicted=if(dt<=1.2 && speed>0.8f) projectGps(latitude,longitude,bearing,speed*dt.coerceAtMost(1.2)) else latitude to longitude
-        latitude=predicted.first+(rawLatitude-predicted.first)*weight
-        longitude=predicted.second+(rawLongitude-predicted.second)*weight
-        val headingDelta=((measuredBearing-bearing+540f)%360f)-180f
-        bearing=(bearing+headingDelta*0.28f+360f)%360f
-        speed=(speed*0.55f+derivedSpeed*0.45f).coerceIn(0f,45f)
+
+        // GPS fixes often wander several metres sideways even on a straight road.
+        // Predict from the filtered motion first, then only apply a measured correction
+        // when it is larger than the accuracy-dependent noise band.
+        val elapsed=dt.coerceIn(0.05,2.0)
+        val displacementSpeed=(measured/elapsed).coerceIn(0.0,45.0).toFloat()
+        val reportedSpeed=rawSpeed?.takeIf { it.isFinite() && it>0.6f }
+        val derivedSpeed=(reportedSpeed ?: displacementSpeed).coerceIn(0f,45f)
+        val gpsCourse=if(rawBearing!=null && derivedSpeed>1.2f) rawBearing else bearingBetweenGps(lastRawLat,lastRawLon,rawLatitude,rawLongitude)
+        val freshCompass=compassBearing?.takeIf { timeMillis>=compassTimestamp && timeMillis-compassTimestamp<=2500L }
+        val usingCompass=freshCompass!=null && derivedSpeed<2.8f
+        val measuredBearing=if(usingCompass) freshCompass!! else gpsCourse
+        val predicted=if(elapsed<=2.0 && speed>0.65f) projectGps(latitude,longitude,bearing,speed*elapsed) else latitude to longitude
+        val residual=ClusterEngine.distance(predicted.first,predicted.second,rawLatitude,rawLongitude)
+        val accuracyBand=accuracy.coerceIn(4f,35f).toDouble()
+        val noiseDeadband=(accuracyBand*0.38).coerceIn(1.8,9.0)
+        val weight=(0.30-(accuracyBand-4.0)*0.0055).coerceIn(0.13,0.30)
+        if(derivedSpeed<0.8f && residual<=noiseDeadband*1.6) {
+            // Hold position while stationary; GPS drift must not make the arrow vibrate.
+            latitude=predicted.first
+            longitude=predicted.second
+        } else if(residual>noiseDeadband) {
+            val correctionScale=(residual.coerceAtMost(accuracyBand*2.0)/residual).coerceAtLeast(0.0)
+            latitude=predicted.first+(rawLatitude-predicted.first)*weight*correctionScale
+            longitude=predicted.second+(rawLongitude-predicted.second)*weight*correctionScale
+        } else {
+            latitude=predicted.first
+            longitude=predicted.second
+        }
+        val headingDelta=shortestHeadingDelta(bearing,measuredBearing)
+        val headingWeight=if(usingCompass) 0.20f else if(derivedSpeed>2f) 0.16f else 0.08f
+        bearing=(bearing+headingDelta*headingWeight+360f)%360f
+        speed=(speed*0.72f+derivedSpeed*0.28f).coerceIn(0f,45f)
         lastRawLat=rawLatitude;lastRawLon=rawLongitude;lastTime=timeMillis
         return snapshot(accuracy,timeMillis)
     }
@@ -404,8 +453,155 @@ fun upcomingRouteManeuvers(route:RoutePlan,progressMeters:Double,lookAheadMeters
  return route.instructions.filter { i -> val index=i.atRouteIndex; if(index !in cumulative.indices) false else { val ahead=cumulative[index]-progressMeters.coerceAtLeast(0.0); ahead>=-8.0 && ahead<=lookAheadMeters.coerceAtLeast(0.0) } }
 }
 
+/**
+ * Suppress small forward GPS noise and cap implausible progress bursts before animation.
+ * Progress remains monotonic, while the accepted step is blended by fix accuracy.
+ */
+fun stabilizeForwardRouteProgress(
+    route:List<Pair<Double,Double>>,
+    previous:RouteProgress?,
+    candidate:RouteProgress,
+    speedMetersPerSecond:Float,
+    accuracyMeters:Float,
+    timeMillis:Long
+):RouteProgress {
+    if(previous==null) return candidate.copy(timeMillis=timeMillis)
+    val dt=if(previous.timeMillis>0L) ((timeMillis-previous.timeMillis).coerceAtLeast(1L)/1000.0).coerceIn(0.1,3.0) else 0.7
+    val accuracy=accuracyMeters.coerceIn(4f,35f).toDouble()
+    val rawDelta=(candidate.distanceAlongMeters-previous.distanceAlongMeters).coerceAtLeast(0.0)
+    val noiseFloor=(accuracy*0.16).coerceIn(1.2,4.5)
+    if(rawDelta<noiseFloor) {
+        return previous.copy(deviationMeters=candidate.deviationMeters,timeMillis=timeMillis)
+    }
+    val plausibleAdvance=(speedMetersPerSecond.coerceIn(0f,45f).toDouble()*dt*1.9+accuracy*0.45+2.0)
+        .coerceIn(3.0,45.0)
+    val boundedDelta=rawDelta.coerceAtMost(plausibleAdvance)
+    val alpha=(0.78-accuracy*0.009).coerceIn(0.46,0.75)
+    val stableDistance=previous.distanceAlongMeters+boundedDelta*alpha
+    val point=routeProgressAtDistance(route,stableDistance)
+    return point.copy(deviationMeters=candidate.deviationMeters,timeMillis=timeMillis)
+}
+
 fun routeLengthMeters(route:List<Pair<Double,Double>>):Double =
     if(route.size<2) 0.0 else routeCumulativeDistances(route).last()
+
+/**
+ * Immutable, precomputed route geometry for per-frame navigation.
+ * The old frame loop recalculated every segment distance repeatedly for each
+ * heading sample; this index computes cumulative distances once and uses binary search.
+ */
+class RouteMotionPath(val coordinates:List<Pair<Double,Double>>) {
+    private val cumulative=routeCumulativeDistances(coordinates)
+    val lengthMeters:Double get()=cumulative.lastOrNull() ?: 0.0
+
+    fun progressAtDistance(distanceMeters:Double):RouteProgress {
+        if(coordinates.isEmpty()) return RouteProgress(0,0.0,0.0,0.0 to 0.0,Double.MAX_VALUE)
+        if(coordinates.size==1) return RouteProgress(0,0.0,0.0,coordinates.first(),0.0)
+        val d=distanceMeters.coerceIn(0.0,lengthMeters)
+        var low=0
+        var high=cumulative.lastIndex
+        while(low<high) {
+            val mid=(low+high) ushr 1
+            if(cumulative[mid]<d) low=mid+1 else high=mid
+        }
+        val segment=(low-1).coerceIn(0,coordinates.lastIndex-1)
+        val segmentLength=(cumulative[segment+1]-cumulative[segment]).coerceAtLeast(0.000001)
+        val fraction=((d-cumulative[segment])/segmentLength).coerceIn(0.0,1.0)
+        val a=coordinates[segment];val b=coordinates[segment+1]
+        val point=(a.first+(b.first-a.first)*fraction) to (a.second+(b.second-a.second)*fraction)
+        return RouteProgress(segment,fraction,d,point,0.0)
+    }
+
+    fun bearingAtDistance(distanceMeters:Double,fallback:Float=0f):Float {
+        if(coordinates.size<2) return fallback
+        return routeBearing(coordinates,progressAtDistance(distanceMeters).segmentIndex,fallback)
+    }
+
+    fun adaptiveBearing(distanceMeters:Double,speedMetersPerSecond:Float,fallback:Float=0f):Float {
+        if(coordinates.size<2) return fallback
+        val speed=speedMetersPerSecond.coerceIn(0f,45f).toDouble()
+        val behind=(2.0+speed*0.18).coerceIn(2.0,8.0)
+        val ahead=(5.0+speed*0.72).coerceIn(5.0,22.0)
+        val samples=listOf(
+            (distanceMeters-behind) to 0.6,
+            (distanceMeters-behind*0.45) to 1.0,
+            distanceMeters to 2.0,
+            (distanceMeters+ahead*0.25) to 2.0,
+            (distanceMeters+ahead*0.62) to 1.2,
+            (distanceMeters+ahead) to 0.6
+        )
+        var x=0.0
+        var y=0.0
+        for((sampleDistance,weight) in samples) {
+            val angle=Math.toRadians(bearingAtDistance(sampleDistance,fallback).toDouble())
+            x+=kotlin.math.sin(angle)*weight
+            y+=kotlin.math.cos(angle)*weight
+        }
+        if(kotlin.math.hypot(x,y)<1e-8) return bearingAtDistance(distanceMeters,fallback)
+        return ((Math.toDegrees(kotlin.math.atan2(x,y))+360.0)%360.0).toFloat()
+    }
+
+    fun splitAtDistance(distanceMeters:Double):Pair<List<Pair<Double,Double>>,List<Pair<Double,Double>>> {
+        if(coordinates.isEmpty()) return emptyList<Pair<Double,Double>>() to emptyList()
+        if(coordinates.size==1) return coordinates to coordinates
+        val progress=progressAtDistance(distanceMeters)
+        return (coordinates.take(progress.segmentIndex+1)+progress.point) to
+            (listOf(progress.point)+coordinates.drop(progress.segmentIndex+1))
+    }
+}
+
+data class ContinuousMotionFrame(val distanceAlongMeters:Double,val heading:Float)
+
+/**
+ * Frame-clock motion predictor. A GPS fix retargets the current predicted trajectory;
+ * it never teleports the displayed position. Small corrections are eased over 650 ms
+ * while velocity continues between fixes.
+ */
+class ContinuousNavigationMotion {
+    private var initialized=false
+    private var anchorDistance=0.0
+    private var anchorHeading=0f
+    private var anchorSpeed=0.0
+    private var anchorTimeMillis=0L
+    private var distanceCorrection=0.0
+    private var headingCorrection=0f
+    private val correctionDurationSeconds=0.65
+
+    @Synchronized fun reset(distanceMeters:Double,speedMetersPerSecond:Float,heading:Float,timeMillis:Long) {
+        initialized=true
+        anchorDistance=distanceMeters.coerceAtLeast(0.0)
+        anchorHeading=((heading%360f)+360f)%360f
+        anchorSpeed=speedMetersPerSecond.coerceIn(0f,45f).toDouble()
+        anchorTimeMillis=timeMillis
+        distanceCorrection=0.0
+        headingCorrection=0f
+    }
+
+    @Synchronized fun updateFix(distanceMeters:Double,speedMetersPerSecond:Float,heading:Float,timeMillis:Long) {
+        if(!initialized) {
+            reset(distanceMeters,speedMetersPerSecond,heading,timeMillis)
+            return
+        }
+        val current=frame(timeMillis)
+        anchorDistance=current.distanceAlongMeters
+        anchorHeading=current.heading
+        anchorTimeMillis=timeMillis
+        anchorSpeed=speedMetersPerSecond.coerceIn(0f,45f).toDouble()
+        val maxCorrection=maxOf(3.0,anchorSpeed*0.9+2.0)
+        distanceCorrection=(distanceMeters.coerceAtLeast(0.0)-anchorDistance).coerceIn(-maxCorrection,maxCorrection)
+        headingCorrection=shortestHeadingDelta(anchorHeading,((heading%360f)+360f)%360f)
+    }
+
+    @Synchronized fun frame(timeMillis:Long):ContinuousMotionFrame {
+        if(!initialized) return ContinuousMotionFrame(0.0,0f)
+        val elapsed=((timeMillis-anchorTimeMillis).coerceAtLeast(0L)/1000.0).coerceAtMost(1.5)
+        val progress=(elapsed/correctionDurationSeconds).coerceIn(0.0,1.0)
+        val eased=progress*progress*(3.0-2.0*progress)
+        val distance=anchorDistance+anchorSpeed*elapsed+distanceCorrection*eased
+        val heading=(((anchorHeading.toDouble()+headingCorrection.toDouble()*eased)%360.0+360.0)%360.0).toFloat()
+        return ContinuousMotionFrame(distance.coerceAtLeast(0.0),heading)
+    }
+}
 
 fun matchForwardRouteProgress(route:List<Pair<Double,Double>>,latitude:Double,longitude:Double,previous:RouteProgress?=null):RouteProgress {
     if(route.isEmpty()) return RouteProgress(0,0.0,0.0,latitude to longitude,Double.MAX_VALUE)
