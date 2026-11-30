@@ -215,6 +215,14 @@ private fun HamedDriverApp() {
             Cyan=Color(0xFF007F91);White=Color(0xFF17263A);Soft=Color(0xFF53657A);Lime=Color(0xFF16845F)
         }
     }
+    SideEffect {
+        (context as? ComponentActivity)?.window?.let { window ->
+            window.navigationBarColor=if(isDarkTheme) android.graphics.Color.rgb(6,16,43) else android.graphics.Color.rgb(241,245,250)
+            val bars=WindowCompat.getInsetsController(window,window.decorView)
+            bars.isAppearanceLightStatusBars=!isDarkTheme
+            bars.isAppearanceLightNavigationBars=!isDarkTheme
+        }
+    }
     var arabic by remember { mutableStateOf(prefs.getBoolean("arabic",true)) }
     var voiceEnabled by remember { mutableStateOf(prefs.getBoolean("voice_enabled",true)) }
     var places by remember { mutableStateOf(DriverDatabase.all()) }
@@ -779,7 +787,7 @@ private fun comicEnglish(instruction:String):String {
     val progress=animateFloatAsState((1.0-remaining/total).toFloat().coerceIn(0f,1f),label="route-progress")
     val etaSeconds=route.durationSeconds*(remaining/total)
     Surface(
-        color=Color(0xEE06132E),
+        color=Deep.copy(alpha=.96f),
         shape=RoundedCornerShape(15.dp),
         border=androidx.compose.foundation.BorderStroke(1.dp,Cyan.copy(alpha=.55f)),
         shadowElevation=7.dp
