@@ -217,6 +217,7 @@ private fun HamedDriverApp() {
     var search by remember { mutableStateOf("") }
     var autoMode by remember { mutableStateOf(prefs.getBoolean("auto_mode",true)) }
     var followMe by remember { mutableStateOf(true) }
+    var lastNavigationZoomAt by remember { mutableLongStateOf(0L) }
     var showPlaces by remember { mutableStateOf(false) }
     var reachedCluster by remember { mutableStateOf<RestaurantCluster?>(null) }
     var excludedUntil by remember {
@@ -500,17 +501,29 @@ private fun HamedDriverApp() {
         onDispose { activeMap?.removeOnCameraMoveStartedListener(gestureListener) }
     }
 
-    LaunchedEffect(smoothLatitude,smoothLongitude,smoothHeading,followMe,map) {
+    LaunchedEffect(smoothLatitude,smoothLongitude,smoothHeading,followMe,map,route,workActive,orderActive,externalNavigationActive) {
         if(followMe && smoothLatitude!=0f && smoothLongitude!=0f) {
             map?.let { m ->
                 val current=m.cameraPosition
-                m.moveCamera(org.maplibre.android.camera.CameraUpdateFactory.newCameraPosition(
-                    CameraPosition.Builder(current)
-                        .target(LatLng(smoothLatitude.toDouble(),smoothLongitude.toDouble()))
-                        .bearing((((smoothHeading%360f)+360f)%360f).toDouble())
-                        .tilt(60.0)
+                val navigating=route!=null && (workActive || orderActive || externalNavigationActive)
+                val target=LatLng(smoothLatitude.toDouble(),smoothLongitude.toDouble())
+                val bearing=(((smoothHeading%360f)+360f)%360f).toDouble()
+                // Returning from a zoomed-out overview must restore navigation altitude,
+                // not merely move the map center while retaining the overview zoom.
+                if(navigating && current.zoom<17.2 && System.currentTimeMillis()-lastNavigationZoomAt>2500L) {
+                    lastNavigationZoomAt=System.currentTimeMillis()
+                    m.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.newCameraPosition(
+                        CameraPosition.Builder(current).target(target).zoom(17.4).tilt(52.0).bearing(bearing).build()
+                    ),1100)
+                } else {
+                    val camera=CameraPosition.Builder(current)
+                        .target(target)
+                        .bearing(bearing)
+                        .tilt(if(navigating) 52.0 else 60.0)
+                        .apply { if(navigating) zoom(17.4) }
                         .build()
-                ))
+                    m.moveCamera(org.maplibre.android.camera.CameraUpdateFactory.newCameraPosition(camera))
+                }
             }
         }
     }
@@ -552,11 +565,9 @@ private fun HamedDriverApp() {
                         if(route!=null && !followMe) GlowButton("◎",if(arabic) "إعادة التوسيط" else "Resume navigation") {
                             val loc=DriverLocation.current
                             if(loc!=null) {
+                                // The follow-camera effect performs a single smooth return to navigation zoom.
+                                lastNavigationZoomAt=0L
                                 followMe=true
-                                map?.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.newCameraPosition(
-                                    CameraPosition.Builder().target(LatLng(smoothLatitude.toDouble(),smoothLongitude.toDouble()))
-                                        .zoom(17.4).tilt(52.0).bearing(smoothHeading.toDouble()).build()
-                                ),1200)
                             }
                         }
                         if(!orderActive) GlowButton("⌖",if(arabic) "التجمعات" else "Hotspots") { showPlaces=true }
