@@ -231,7 +231,7 @@ class DriverCoreTest {
         val distance=routeDistanceToInstruction(route,50.0,route.instructions.first())
         assertTrue(distance!=null)
         assertTrue(distance!!>150.0)
-        assertEquals(null,routeDistanceToInstruction(route,0.0,RouteInstruction("bad",0.0,0.0,99)))
+        assertTrue(routeDistanceToInstruction(route,0.0,RouteInstruction("bad",0.0,0.0,99))==null)
     }
 
 }
