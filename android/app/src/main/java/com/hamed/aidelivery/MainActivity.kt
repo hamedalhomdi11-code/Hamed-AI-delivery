@@ -510,11 +510,15 @@ private fun HamedDriverApp() {
                 val bearing=(((smoothHeading%360f)+360f)%360f).toDouble()
                 // Returning from a zoomed-out overview must restore navigation altitude,
                 // not merely move the map center while retaining the overview zoom.
-                if(navigating && current.zoom<17.2 && System.currentTimeMillis()-lastNavigationZoomAt>2500L) {
-                    lastNavigationZoomAt=System.currentTimeMillis()
-                    m.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.newCameraPosition(
-                        CameraPosition.Builder(current).target(target).zoom(17.4).tilt(52.0).bearing(bearing).build()
-                    ),1100)
+                if(navigating && current.zoom<17.2) {
+                    if(System.currentTimeMillis()-lastNavigationZoomAt>2500L) {
+                        lastNavigationZoomAt=System.currentTimeMillis()
+                        m.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.newCameraPosition(
+                            CameraPosition.Builder(current).target(target).zoom(17.4).tilt(52.0).bearing(bearing).build()
+                        ),1100)
+                    }
+                    // Do not issue moveCamera while the zoom animation is running;
+                    // it would cancel the descent and snap the camera back out.
                 } else {
                     val camera=CameraPosition.Builder(current)
                         .target(target)
