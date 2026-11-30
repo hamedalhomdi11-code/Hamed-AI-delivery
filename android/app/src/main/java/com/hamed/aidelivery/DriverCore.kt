@@ -447,6 +447,47 @@ fun routeBearingAtDistance(route:List<Pair<Double,Double>>,distanceMeters:Double
     return routeBearing(route,routeProgressAtDistance(route,distanceMeters).segmentIndex,fallback)
 }
 
+/**
+ * Camera/arrow heading that anticipates bends using a speed-adaptive window along
+ * the route. Circular averaging avoids wrap-around jumps at north (359° -> 1°).
+ */
+fun adaptiveRouteBearing(
+    route:List<Pair<Double,Double>>,
+    distanceMeters:Double,
+    speedMetersPerSecond:Float,
+    fallback:Float=0f
+):Float {
+    if(route.size<2) return fallback
+    val speed=speedMetersPerSecond.coerceIn(0f,45f).toDouble()
+    val behind=(2.0+speed*0.18).coerceIn(2.0,8.0)
+    val ahead=(5.0+speed*0.72).coerceIn(5.0,22.0)
+    val samples=listOf(
+        (distanceMeters-behind) to 0.6,
+        (distanceMeters-behind*0.45) to 1.0,
+        distanceMeters to 2.0,
+        (distanceMeters+ahead*0.25) to 2.0,
+        (distanceMeters+ahead*0.62) to 1.2,
+        (distanceMeters+ahead) to 0.6
+    )
+    var x=0.0
+    var y=0.0
+    for((sampleDistance,weight) in samples) {
+        val angle=Math.toRadians(routeBearingAtDistance(route,sampleDistance,fallback).toDouble())
+        x+=kotlin.math.sin(angle)*weight
+        y+=kotlin.math.cos(angle)*weight
+    }
+    if(kotlin.math.hypot(x,y)<1e-8) return routeBearingAtDistance(route,distanceMeters,fallback)
+    return ((Math.toDegrees(kotlin.math.atan2(x,y))+360.0)%360.0).toFloat()
+}
+
+/** Short, speed-aware camera response; large turns get more damping, never a snap. */
+fun adaptiveHeadingTransitionMillis(speedMetersPerSecond:Float,angleDeltaDegrees:Float):Int {
+    val speed=speedMetersPerSecond.coerceIn(0f,45f)
+    val base=460f-speed*4.0f
+    val turnDamping=(angleDeltaDegrees.coerceIn(0f,180f)*0.85f)
+    return (base+turnDamping).toInt().coerceIn(280,650)
+}
+
 fun remainingRouteMeters(route:RoutePlan,progressMeters:Double):Double =
     (routeLengthMeters(route.coordinates)-progressMeters).coerceAtLeast(0.0)
 
