@@ -229,7 +229,7 @@ class DriverCoreTest {
         val points=listOf(24.0 to 46.0,24.001 to 46.0,24.001 to 46.001)
         val route=RoutePlan(points,routeLengthMeters(points),60.0,listOf(RouteInstruction("turn",24.001,46.001,2)))
         val distance=routeDistanceToInstruction(route,50.0,route.instructions.first())
-        assertNotNull(distance)
+        assertTrue(distance!=null)
         assertTrue(distance!!>150.0)
         assertEquals(null,routeDistanceToInstruction(route,0.0,RouteInstruction("bad",0.0,0.0,99)))
     }
