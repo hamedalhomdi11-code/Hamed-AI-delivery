@@ -238,12 +238,45 @@ class DriverCoreTest {
         assertTrue(adaptiveHeadingTransitionMillis(35f,15f) in 280..650)
     }
 
+    @Test fun compassHeadingWrapsAcrossNorthWithoutLargeReverseTurn() {
+        assertEquals(20f,shortestHeadingDelta(350f,10f),0.001f)
+        assertEquals(-20f,shortestHeadingDelta(10f,350f),0.001f)
+    }
+
+    @Test fun gpsMotionFilterUsesFreshCompassWhenNearlyStationary() {
+        val filter=GpsMotionFilter()
+        filter.update(24.7136,46.6753,5f,1_000L,0f,0f)!!
+        filter.setCompassHeading(10f,1_500L)
+        val next=filter.update(24.7136,46.6753,5f,1_700L,0f,0f)!!
+        assertTrue(next.bearing>0f && next.bearing<30f)
+    }
+
     @Test fun gpsMotionFilterKeepsPositionContinuous() {
         val filter=GpsMotionFilter()
         val a=filter.update(24.7136,46.6753,8f,1_000L,90f,8f)!!
         val b=filter.update(24.71361,46.6755,8f,1_700L,90f,8f)!!
         assertTrue(ClusterEngine.distance(a.latitude,a.longitude,b.latitude,b.longitude)<40.0)
         assertTrue(b.speed>=0f)
+    }
+
+    @Test fun gpsMotionFilterIgnoresSmallStationaryGpsWander() {
+        val filter=GpsMotionFilter()
+        val first=filter.update(24.7136,46.6753,8f,1_000L,90f,0f)!!
+        val noisy=filter.update(24.7136,46.67532,8f,1_700L,90f,0f)!!
+        assertTrue(ClusterEngine.distance(first.latitude,first.longitude,noisy.latitude,noisy.longitude)<1.0)
+    }
+
+    @Test fun routeProgressSuppressesGpsNoiseAndCapsSuddenForwardBursts() {
+        val route=listOf(24.0 to 46.0,24.01 to 46.0)
+        val previous=routeProgressAtDistance(route,10.0).copy(timeMillis=1_000L)
+        val tinyNoise=routeProgressAtDistance(route,11.0)
+        val held=stabilizeForwardRouteProgress(route,previous,tinyNoise,5f,20f,1_700L)
+        assertEquals(previous.distanceAlongMeters,held.distanceAlongMeters,0.001)
+
+        val farAhead=routeProgressAtDistance(route,80.0)
+        val bounded=stabilizeForwardRouteProgress(route,previous,farAhead,5f,20f,1_700L)
+        assertTrue(bounded.distanceAlongMeters>previous.distanceAlongMeters)
+        assertTrue(bounded.distanceAlongMeters-previous.distanceAlongMeters<=18.0)
     }
 
     @Test fun gpsMotionFilterRejectsLargeSingleFixJump() {

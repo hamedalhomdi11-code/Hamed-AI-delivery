@@ -13,6 +13,10 @@ import android.content.pm.ServiceInfo
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.os.Build
 import android.os.IBinder
 import android.os.Looper
@@ -29,10 +33,27 @@ class LocationTrackingService : Service() {
     private var locationManager: LocationManager? = null
     private var listener: LocationListener? = null
     private val gpsFilter = GpsMotionFilter()
+    private var sensorManager:SensorManager?=null
+    private var rotationSensor:Sensor?=null
+    private val rotationListener=object:SensorEventListener {
+        private val rotationMatrix=FloatArray(9)
+        private val orientation=FloatArray(3)
+        override fun onSensorChanged(event:SensorEvent) {
+            if(event.sensor.type!=Sensor.TYPE_ROTATION_VECTOR) return
+            SensorManager.getRotationMatrixFromVector(rotationMatrix,event.values)
+            SensorManager.getOrientation(rotationMatrix,orientation)
+            val azimuth=((Math.toDegrees(orientation[0].toDouble()).toFloat()%360f)+360f)%360f
+            gpsFilter.setCompassHeading(azimuth,System.currentTimeMillis())
+        }
+        override fun onAccuracyChanged(sensor:Sensor?,accuracy:Int) {}
+    }
 
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
+        sensorManager=getSystemService(Context.SENSOR_SERVICE) as SensorManager
+        rotationSensor=sensorManager?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
+        rotationSensor?.let { sensorManager?.registerListener(rotationListener,it,SensorManager.SENSOR_DELAY_GAME) }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -125,6 +146,7 @@ class LocationTrackingService : Service() {
 
     override fun onDestroy() {
         if (locationManager != null && listener != null) locationManager?.removeUpdates(listener!!)
+        sensorManager?.unregisterListener(rotationListener)
         getSharedPreferences("driver_core_location", Context.MODE_PRIVATE)
             .edit().putBoolean("tracking_active", false).apply()
         super.onDestroy()
