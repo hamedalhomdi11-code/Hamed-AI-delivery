@@ -1150,15 +1150,10 @@ private fun updateRouteSources(
         map.style?.getSourceAs<GeoJsonSource>("hamed-left")?.setGeoJson(lineCollection(left))
     }
     if(!includeStatic) return
-    val progress=motionPath?.progressAtDistance(progressMeters) ?: routeProgressAtDistance(points,progressMeters)
     fun feature(items:List<Pair<Double,Double>>):JSONObject? {
         if(items.size<2) return null
         val coords=JSONArray();items.forEach{coords.put(JSONArray().put(it.second).put(it.first))}
         return JSONObject().put("type","Feature").put("geometry",JSONObject().put("type","LineString").put("coordinates",coords)).put("properties",JSONObject())
-    }
-    fun collection(items:List<Pair<Double,Double>>):String {
-        val f=feature(items) ?: return """{"type":"FeatureCollection","features":[]}"""
-        return JSONObject().put("type","FeatureCollection").put("features",JSONArray().put(f)).toString()
     }
     val alternativeFeatures=JSONArray()
     route.alternatives.forEach { alternative -> feature(alternative.coordinates)?.let(alternativeFeatures::put) }
