@@ -120,6 +120,12 @@ class DriverCoreTest {
         assertTrue(!OffRouteRules.shouldReroute(70.0,40.0,2,10_000L))
     }
 
+    @Test fun forwardRouteClassifierAllowsSmallHeadingDifferenceAndRejectsReverseDeparture() {
+        assertTrue(isForwardDeparture(5f,355f))
+        assertTrue(isForwardDeparture(90f,20f))
+        assertTrue(!isForwardDeparture(180f,0f))
+    }
+
     @Test fun routeBearingPointsAlongTheNextRoadSegment() {
         val east=listOf(24.0 to 46.0,24.0 to 46.01)
         val bearing=routeBearing(east,0)
@@ -180,6 +186,52 @@ class DriverCoreTest {
         val afterTurn=routeBearingAtDistance(route,routeLengthMeters(route)*0.80)
         assertTrue(beforeTurn in 0f..20f)
         assertTrue(afterTurn in 80f..100f)
+    }
+
+    @Test fun gpsMotionFilterKeepsPositionContinuous() {
+        val filter=GpsMotionFilter()
+        val a=filter.update(24.7136,46.6753,8f,1_000L,90f,8f)!!
+        val b=filter.update(24.71361,46.6755,8f,1_700L,90f,8f)!!
+        assertTrue(ClusterEngine.distance(a.latitude,a.longitude,b.latitude,b.longitude)<40.0)
+        assertTrue(b.speed>=0f)
+    }
+
+    @Test fun gpsMotionFilterRejectsLargeSingleFixJump() {
+        val filter=GpsMotionFilter()
+        val a=filter.update(24.7136,46.6753,6f,1_000L)!!
+        val b=filter.update(24.75,46.72,6f,1_800L)!!
+        assertEquals(a.latitude,b.latitude,0.0000001)
+        assertEquals(a.longitude,b.longitude,0.0000001)
+    }
+
+    @Test fun predictionConnectorAndManeuverWindowAreBounded() {
+        assertEquals(102.0,predictedRouteDisplayDistance(100.0,8f),0.001)
+        assertEquals(122.5,predictedRouteDisplayDistance(100.0,45f,2.0),0.001)
+        val end=24.7136 to 46.6753; val dest=24.7140 to 46.6753
+        assertEquals(2,buildDestinationApproachConnector(end,dest)?.size ?: 0)
+        assertTrue(buildDestinationApproachConnector(end,24.72 to 46.69)==null)
+        val points=listOf(24.0 to 46.0,24.001 to 46.0,24.002 to 46.0,24.003 to 46.0)
+        val r=RoutePlan(points,routeLengthMeters(points),60.0,listOf(RouteInstruction("1",24.001,46.0,1),RouteInstruction("2",24.002,46.0,2),RouteInstruction("3",24.003,46.0,3)))
+        assertTrue(upcomingRouteManeuvers(r,routeLengthMeters(points)*.40,180.0).none{it.text=="1"})
+        assertTrue(upcomingRouteManeuvers(r,routeLengthMeters(points)*.40,180.0).any{it.text=="2"})
+    }
+
+    @Test fun themePreferenceSupportsAutomaticAndManualModes() {
+        assertTrue(resolveDarkTheme("auto",5))
+        assertTrue(!resolveDarkTheme("auto",12))
+        assertTrue(resolveDarkTheme("dark",12))
+        assertTrue(!resolveDarkTheme("light",23))
+    }
+    @Test fun voiceLeadDistanceAdaptsToSpeedAndUsesRouteGeometry() {
+        assertEquals(35.0,maneuverVoiceLeadMeters(0f),0.001)
+        assertEquals(80.0,maneuverVoiceLeadMeters(10f),0.001)
+        assertEquals(180.0,maneuverVoiceLeadMeters(45f),0.001)
+        val points=listOf(24.0 to 46.0,24.001 to 46.0,24.001 to 46.001)
+        val route=RoutePlan(points,routeLengthMeters(points),60.0,listOf(RouteInstruction("turn",24.001,46.001,2)))
+        val distance=routeDistanceToInstruction(route,50.0,route.instructions.first())
+        assertTrue(distance!=null)
+        assertTrue(distance!!>150.0)
+        assertTrue(routeDistanceToInstruction(route,0.0,RouteInstruction("bad",0.0,0.0,99))==null)
     }
 
 }

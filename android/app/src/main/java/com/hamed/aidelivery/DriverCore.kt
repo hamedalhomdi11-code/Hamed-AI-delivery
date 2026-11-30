@@ -14,14 +14,15 @@ import java.util.concurrent.TimeUnit
 import kotlin.math.*
 import java.net.URLDecoder
 
-data class FoodPlace(val id:String,val name:String,val latitude:Double,val longitude:Double,val kind:String,val cuisine:String="",val openingHours:String="",val deliveryCapable:Boolean=false,val takeawayCapable:Boolean=false)
+data class FoodPlace(val id:String,val name:String,val latitude:Double,val longitude:Double,val kind:String,val cuisine:String="",val openingHours:String="",val deliveryCapable:Boolean=false,val takeawayCapable:Boolean=false,val priorityTier:Int=3,val brandId:String="")
 data class RiyadhNeighborhood(val id:String,val name:String,val latitude:Double,val longitude:Double,val kind:String)
 data class RestaurantCluster(val id:String,val latitude:Double,val longitude:Double,val places:List<FoodPlace>,val score:Double,val neighborhood:String="",val radiusMeters:Double=0.0,val clusterName:String="") {
     val count:Int get()=places.size
     val label:String get()=clusterName.ifBlank { neighborhood.ifBlank { places.firstOrNull()?.name?.let { "$it + ${count-1}" } ?: "تجمع مطاعم" } }
 }
 data class RouteInstruction(val text:String,val latitude:Double,val longitude:Double,val atRouteIndex:Int)
-data class RoutePlan(val coordinates: List<Pair<Double, Double>>,val distanceMeters: Double,val durationSeconds: Double,val instructions:List<RouteInstruction> = emptyList())
+data class RouteAlternative(val coordinates:List<Pair<Double,Double>>,val distanceMeters:Double,val durationSeconds:Double)
+data class RoutePlan(val coordinates: List<Pair<Double, Double>>,val distanceMeters: Double,val durationSeconds: Double,val instructions:List<RouteInstruction> = emptyList(),val alternatives:List<RouteAlternative> = emptyList())
 data class RouteProgress(val segmentIndex:Int,val fraction:Double,val distanceAlongMeters:Double,val point:Pair<Double,Double>,val deviationMeters:Double)
 
 data class RiyadhDatabaseStats(val totalRecords:Int,val activePlaces:Int,val restaurants:Int,val restaurantClusters:Int,val compactHotspots:Int,val districts:Int)
@@ -76,25 +77,42 @@ object DriverDatabase {
     fun restaurantClusters(originLat:Double,originLon:Double,excluded:Set<String>):List<RestaurantCluster> {
         return cachedClusters.asSequence().filter { it.id !in excluded }.map { cluster ->
             val distance=ClusterEngine.distance(originLat,originLon,cluster.latitude,cluster.longitude)
-            val score=CourierRules.hotspotScore(cluster.count,cluster.radiusMeters,distance)
+            val score=CourierRules.priorityHotspotScore(cluster.places,cluster.radiusMeters,distance)
             cluster.copy(score=score)
         }.sortedByDescending { it.score }.toList()
     }
     private fun loadRestaurantClusters(db:SQLiteDatabase):List<RestaurantCluster> {
         val grouped=LinkedHashMap<String,MutableList<FoodPlace>>()
         val metadata=HashMap<String,RiyadhClusterMeta>()
-        val sql="""SELECT c.cluster_id,c.center_latitude,c.center_longitude,c.radius_m,c.district,c.name,
-                    p.id,COALESCE(p.name_ar,p.name),p.latitude,p.longitude,p.category
+        val hasPriorityTier=db.rawQuery("PRAGMA table_info(brands)",null).use { cursor ->
+            var found=false
+            while(cursor.moveToNext()) if(cursor.getString(1)=="priority_tier") found=true
+            found
+        }
+        val sql=if(hasPriorityTier) """SELECT c.cluster_id,c.center_latitude,c.center_longitude,c.radius_m,c.district,c.name,
+                    p.id,COALESCE(p.name_ar,p.name),p.latitude,p.longitude,p.category,
+                    COALESCE(b.priority_tier,3),COALESCE(b.id,'')
                    FROM food_density_clusters_v3 c
                    JOIN food_density_cluster_members_v3 m ON m.cluster_id=c.cluster_id
                    JOIN places p ON p.id=m.place_id
+                   LEFT JOIN brand_place_links bl ON bl.place_id=p.id
+                   LEFT JOIN brands b ON b.id=bl.brand_id
+                   WHERE c.category='restaurant' AND p.is_active=1
+                   ORDER BY c.cluster_id""" else """SELECT c.cluster_id,c.center_latitude,c.center_longitude,c.radius_m,c.district,c.name,
+                    p.id,COALESCE(p.name_ar,p.name),p.latitude,p.longitude,p.category,
+                    3,COALESCE(b.id,'')
+                   FROM food_density_clusters_v3 c
+                   JOIN food_density_cluster_members_v3 m ON m.cluster_id=c.cluster_id
+                   JOIN places p ON p.id=m.place_id
+                   LEFT JOIN brand_place_links bl ON bl.place_id=p.id
+                   LEFT JOIN brands b ON b.id=bl.brand_id
                    WHERE c.category='restaurant' AND p.is_active=1
                    ORDER BY c.cluster_id"""
         db.rawQuery(sql,null).use { c ->
             while(c.moveToNext()) {
                 val id=c.getString(0)
                 if(!metadata.containsKey(id)) metadata[id]=RiyadhClusterMeta(c.getDouble(1),c.getDouble(2),c.getDouble(3),c.getString(4).orEmpty(),c.getString(5).orEmpty())
-                grouped.getOrPut(id){mutableListOf()}.add(FoodPlace(c.getString(6),c.getString(7),c.getDouble(8),c.getDouble(9),c.getString(10)))
+                grouped.getOrPut(id){mutableListOf()}.add(FoodPlace(c.getString(6),c.getString(7),c.getDouble(8),c.getDouble(9),c.getString(10),priorityTier=c.getInt(11),brandId=c.getString(12)))
             }
         }
         return grouped.mapNotNull { (id,members) ->
@@ -157,6 +175,58 @@ object RiyadhFoodSource {
     }
 }
 
+data class FilteredGpsFix(val latitude:Double,val longitude:Double,val bearing:Float,val speed:Float,val accuracy:Float,val timeMillis:Long)
+
+/** Rejects implausible GPS jumps, predicts short motion, and smoothly corrects toward each accepted fix. */
+class GpsMotionFilter {
+    private var initialized=false
+    private var latitude=0.0
+    private var longitude=0.0
+    private var bearing=0f
+    private var speed=0f
+    private var lastTime=0L
+    private var lastRawLat=0.0
+    private var lastRawLon=0.0
+
+    @Synchronized fun update(rawLatitude:Double,rawLongitude:Double,accuracy:Float,timeMillis:Long,rawBearing:Float?=null,rawSpeed:Float?=null):FilteredGpsFix? {
+        if(!rawLatitude.isFinite() || !rawLongitude.isFinite() || rawLatitude !in -90.0..90.0 || rawLongitude !in -180.0..180.0) return null
+        if(accuracy>100f) return if(initialized) snapshot(accuracy,timeMillis) else null
+        if(!initialized) {
+            initialized=true;latitude=rawLatitude;longitude=rawLongitude
+            bearing=rawBearing ?: 0f
+            speed=rawSpeed ?: 0f
+            lastRawLat=rawLatitude;lastRawLon=rawLongitude;lastTime=timeMillis
+            return snapshot(accuracy,timeMillis)
+        }
+        val dt=((timeMillis-lastTime).coerceAtLeast(1L))/1000.0
+        val measured=ClusterEngine.distance(lastRawLat,lastRawLon,rawLatitude,rawLongitude)
+        val plausible=(maxOf(35.0,(speed.coerceAtLeast(2f)*dt*2.8)+accuracy*1.8)).coerceAtMost(180.0)
+        if(dt<4.0 && measured>plausible) return snapshot(accuracy,timeMillis)
+        val derivedSpeed=(rawSpeed ?: (measured/dt.coerceAtLeast(0.2)).coerceIn(0.0,45.0).toFloat()).coerceIn(0f,45f)
+        val measuredBearing=if(rawBearing!=null && derivedSpeed>1.0f) rawBearing else bearingBetweenGps(lastRawLat,lastRawLon,rawLatitude,rawLongitude)
+        val weight=(0.22 + ((35f-accuracy.coerceIn(5f,35f))/90f).toDouble()).coerceIn(0.22,0.55)
+        val predicted=if(dt<=1.2 && speed>0.8f) projectGps(latitude,longitude,bearing,speed*dt.coerceAtMost(1.2)) else latitude to longitude
+        latitude=predicted.first+(rawLatitude-predicted.first)*weight
+        longitude=predicted.second+(rawLongitude-predicted.second)*weight
+        val headingDelta=((measuredBearing-bearing+540f)%360f)-180f
+        bearing=(bearing+headingDelta*0.28f+360f)%360f
+        speed=(speed*0.55f+derivedSpeed*0.45f).coerceIn(0f,45f)
+        lastRawLat=rawLatitude;lastRawLon=rawLongitude;lastTime=timeMillis
+        return snapshot(accuracy,timeMillis)
+    }
+    private fun snapshot(accuracy:Float,time:Long)=FilteredGpsFix(latitude,longitude,bearing,speed,accuracy,time)
+    private fun bearingBetweenGps(aLat:Double,aLon:Double,bLat:Double,bLon:Double):Float {
+        val p1=Math.toRadians(aLat);val p2=Math.toRadians(bLat);val dl=Math.toRadians(bLon-aLon)
+        return ((Math.toDegrees(atan2(sin(dl)*cos(p2),cos(p1)*sin(p2)-sin(p1)*cos(p2)*cos(dl)))+360.0)%360.0).toFloat()
+    }
+    private fun projectGps(lat:Double,lon:Double,heading:Float,distance:Double):Pair<Double,Double> {
+        val r=6371000.0;val br=Math.toRadians(heading.toDouble());val p=Math.toRadians(lat)
+        val p2=asin(sin(p)*cos(distance/r)+cos(p)*sin(distance/r)*cos(br))
+        val l2=Math.toRadians(lon)+atan2(sin(br)*sin(distance/r)*cos(p),cos(distance/r)-sin(p)*sin(p2))
+        return Math.toDegrees(p2) to Math.toDegrees(l2)
+    }
+}
+
 object OffRouteRules {
     const val CONSECUTIVE_DEVIATION_METERS=28.0
     const val IMMEDIATE_DEVIATION_METERS=65.0
@@ -188,6 +258,24 @@ object CourierRules {
         val density=ln(count.toDouble()+1.0)
         val compactness=1.0/(1.0+(radiusMeters/300.0).coerceAtLeast(0.0))
         return density*compactness*1000.0/(distanceMeters.coerceAtLeast(0.0)+500.0)
+    }
+
+    /**
+     * Brand recognition is a public-directory signal, not a live-demand estimate.
+     * Only branches linked by the database's exact alias/source-brand matching are counted.
+     * Tier 1/2 brands can outweigh a nearer cluster of unclassified venues, while distance,
+     * compactness and cluster size remain in the base score.
+     */
+    fun priorityHotspotScore(places:List<FoodPlace>,radiusMeters:Double,distanceMeters:Double):Double {
+        if(places.isEmpty()) return 0.0
+        val tier1=places.count { it.priorityTier==1 }
+        val tier2=places.count { it.priorityTier==2 }
+        val tier3=places.count { it.priorityTier==3 && it.brandId.isNotBlank() }
+        val knownBrands=places.filter { it.priorityTier in 1..3 && it.brandId.isNotBlank() }
+            .map { it.brandId }.distinct().size
+        val distinctBonus=(knownBrands-1).coerceAtLeast(0)*0.35
+        val multiplier=1.0+tier1*2.5+tier2*1.25+tier3*0.10+distinctBonus
+        return hotspotScore(places.size,radiusMeters,distanceMeters)*multiplier
     }
 }
 
@@ -270,6 +358,39 @@ fun routeProgressAtDistance(route:List<Pair<Double,Double>>,distanceMeters:Doubl
     return RouteProgress(segment,fraction,d,point,0.0)
 }
 
+fun maneuverVoiceLeadMeters(speedMetersPerSecond:Float):Double =
+    (speedMetersPerSecond.coerceIn(0f,45f).toDouble()*8.0).coerceIn(35.0,180.0)
+
+fun routeDistanceToInstruction(route:RoutePlan,progressMeters:Double,instruction:RouteInstruction):Double? {
+    if(route.coordinates.size<2) return null
+    val cumulative=routeCumulativeDistances(route.coordinates)
+    val index=instruction.atRouteIndex
+    if(index !in cumulative.indices) return null
+    return (cumulative[index]-progressMeters.coerceAtLeast(0.0)).coerceAtLeast(0.0)
+}
+
+fun resolveDarkTheme(mode:String,hour:Int):Boolean = when(mode.lowercase()) {
+    "dark","night" -> true
+    "light","day" -> false
+    else -> hour !in 6..17
+}
+
+/** Visual-only prediction bounded along the actual route polyline. */
+fun predictedRouteDisplayDistance(progressMeters:Double,speedMetersPerSecond:Float,horizonSeconds:Double=0.25):Double {
+ val horizon=horizonSeconds.coerceIn(0.0,0.5); val speed=speedMetersPerSecond.coerceIn(0f,45f).toDouble()
+ return progressMeters.coerceAtLeast(0.0)+speed*horizon
+}
+fun buildDestinationApproachConnector(routeEnd:Pair<Double,Double>,destination:Pair<Double,Double>,maxDistanceMeters:Double=350.0):List<Pair<Double,Double>>? {
+ val gap=ClusterEngine.distance(routeEnd.first,routeEnd.second,destination.first,destination.second)
+ if(!gap.isFinite() || gap<2.0 || gap>maxDistanceMeters.coerceAtLeast(2.0)) return null
+ return listOf(routeEnd,destination)
+}
+fun upcomingRouteManeuvers(route:RoutePlan,progressMeters:Double,lookAheadMeters:Double=500.0):List<RouteInstruction> {
+ if(route.coordinates.size<2) return emptyList()
+ val cumulative=routeCumulativeDistances(route.coordinates)
+ return route.instructions.filter { i -> val index=i.atRouteIndex; if(index !in cumulative.indices) false else { val ahead=cumulative[index]-progressMeters.coerceAtLeast(0.0); ahead>=-8.0 && ahead<=lookAheadMeters.coerceAtLeast(0.0) } }
+}
+
 fun routeLengthMeters(route:List<Pair<Double,Double>>):Double =
     if(route.size<2) 0.0 else routeCumulativeDistances(route).last()
 
@@ -316,63 +437,99 @@ fun routeBearingAtDistance(route:List<Pair<Double,Double>>,distanceMeters:Double
 fun remainingRouteMeters(route:RoutePlan,progressMeters:Double):Double =
     (routeLengthMeters(route.coordinates)-progressMeters).coerceAtLeast(0.0)
 
+fun isForwardDeparture(routeBearing:Float,deviceBearing:Float):Boolean =
+    abs(((routeBearing-deviceBearing+540f)%360f)-180f)<145f
+
 object RiyadhRouter {
-    private val client=OkHttpClient.Builder().connectTimeout(12,TimeUnit.SECONDS).readTimeout(25,TimeUnit.SECONDS).build()
-    suspend fun route(fromLat:Double,fromLon:Double,toLat:Double,toLon:Double,english:Boolean=false,startBearing:Float?=null):RoutePlan=withContext(Dispatchers.IO) {
-        val bearingQuery=startBearing?.takeIf { it.isFinite() }?.let { "&bearings=${((it.toInt()%360)+360)%360},30;" } ?: ""
-        val url="https://router.project-osrm.org/route/v1/driving/$fromLon,$fromLat;$toLon,$toLat?overview=full&geometries=geojson&steps=true&alternatives=true&continue_straight=true${bearingQuery}"
-        val request=Request.Builder().url(url).header("User-Agent","Hamed-AI-Delivery/0.2").build()
-        client.newCall(request).execute().use { response ->
-            if(!response.isSuccessful) error("تعذر حساب المسار (${response.code})")
-            val root=JSONObject(response.body?.string() ?: error("استجابة مسار فارغة"))
-            val alternatives=root.optJSONArray("routes") ?: error("لم يتم العثور على مسار")
-            fun containsReverseTurn(candidate:JSONObject):Boolean {
-                val candidateSteps=candidate.optJSONArray("legs")?.optJSONObject(0)?.optJSONArray("steps") ?: return false
-                for(stepIndex in 0 until candidateSteps.length()) {
-                    val maneuver=candidateSteps.optJSONObject(stepIndex)?.optJSONObject("maneuver") ?: continue
-                    if(maneuver.optString("modifier")=="uturn" || maneuver.optString("type")=="uturn") return true
-                }
-                return false
-            }
-            val route=(0 until alternatives.length()).mapNotNull { alternatives.optJSONObject(it) }
-                .firstOrNull { !containsReverseTurn(it) }
-                ?: error("لم يُعثر على بديل أمامي آمن؛ تم رفض المسار الذي يتطلب رجوعاً للخلف")
-            val coords=route.getJSONObject("geometry").getJSONArray("coordinates")
+    private val client=OkHttpClient.Builder().connectTimeout(12,TimeUnit.SECONDS).readTimeout(25,TimeUnit.SECONDS).callTimeout(35,TimeUnit.SECONDS).build()
+
+    private data class Candidate(val coordinates:List<Pair<Double,Double>>,val distance:Double,val duration:Double,val json:JSONObject)
+
+    private fun bearingBetween(a:Pair<Double,Double>,b:Pair<Double,Double>):Float {
+        val lat1=Math.toRadians(a.first);val lat2=Math.toRadians(b.first)
+        val dLon=Math.toRadians(b.second-a.second)
+        val y=sin(dLon)*cos(lat2)
+        val x=cos(lat1)*sin(lat2)-sin(lat1)*cos(lat2)*cos(dLon)
+        return ((Math.toDegrees(atan2(y,x))+360.0)%360.0).toFloat()
+    }
+
+    private fun angleDifference(a:Float,b:Float):Float = abs(((a-b+540f)%360f)-180f)
+
+    private fun parseCandidates(root:JSONObject):List<Candidate> {
+        val routes=root.optJSONArray("routes") ?: return emptyList()
+        return (0 until routes.length()).mapNotNull { index ->
+            val item=routes.optJSONObject(index) ?: return@mapNotNull null
+            val coords=item.optJSONObject("geometry")?.optJSONArray("coordinates") ?: return@mapNotNull null
+            if(coords.length()<2) return@mapNotNull null
             val points=ArrayList<Pair<Double,Double>>(coords.length())
-            for(i in 0 until coords.length()){val c=coords.getJSONArray(i);points+=c.getDouble(1) to c.getDouble(0)}
-            val instructions=mutableListOf<RouteInstruction>()
-            val legs=route.optJSONArray("legs")
-            val steps=legs?.optJSONObject(0)?.optJSONArray("steps")
-            if(steps!=null) for(i in 0 until steps.length()) {
-                val step=steps.getJSONObject(i)
-                val maneuver=step.optJSONObject("maneuver") ?: continue
-                val location=maneuver.optJSONArray("location") ?: continue
-                val lon=location.optDouble(0); val lat=location.optDouble(1)
-                val road=step.optString("name").takeIf { it.isNotBlank() }
-                val type=maneuver.optString("type")
-                val modifier=maneuver.optString("modifier")
-                val phrase=if(english) when(type) {
-                    "depart" -> "Head out"; "arrive" -> "You have arrived"
-                    "turn" -> when(modifier) { "left","sharp left","slight left" -> "Turn left"; "right","sharp right","slight right" -> "Turn right"; "uturn" -> "Make a U-turn"; else -> "Change direction" }
-                    "roundabout","rotary" -> "Enter the roundabout"; "merge" -> "Merge onto the road"
-                    "fork" -> if(modifier.contains("left")) "Keep left at the fork" else "Keep right at the fork"
-                    "on ramp" -> "Take the ramp"; "off ramp" -> "Take the exit ramp"
-                    "end of road" -> if(modifier.contains("left")) "Turn left at the end of the road" else "Turn right at the end of the road"
-                    "new name","continue" -> "Continue straight"; else -> "Continue straight"
-                } else when(type) {
-                    "depart" -> "ابدأ السير"; "arrive" -> "وصلت إلى وجهتك"
-                    "turn" -> when(modifier) { "left","sharp left","slight left" -> "انعطف يساراً"; "right","sharp right","slight right" -> "انعطف يميناً"; "uturn" -> "استدر للخلف"; else -> "غيّر اتجاهك" }
-                    "roundabout","rotary" -> "ادخل الدوار"; "merge" -> "اندمج مع الطريق"
-                    "fork" -> if(modifier.contains("left")) "التزم بالفرع الأيسر" else "التزم بالفرع الأيمن"
-                    "on ramp" -> "اسلك المنحدر"; "off ramp" -> "اخرج من المنحدر"
-                    "end of road" -> if(modifier.contains("left")) "عند نهاية الطريق انعطف يساراً" else "عند نهاية الطريق انعطف يميناً"
-                    "new name","continue" -> "واصل السير"; else -> "واصل السير"
-                }
-                val text=if(road!=null && type!="arrive") phrase+" "+(if(english) "toward " else "باتجاه ")+road else phrase
-                instructions += RouteInstruction(text,lat,lon,nearestRouteIndex(points,lat,lon))
+            for(i in 0 until coords.length()) {
+                val point=coords.optJSONArray(i) ?: continue
+                if(point.length()<2) continue
+                val lon=point.optDouble(0,Double.NaN);val lat=point.optDouble(1,Double.NaN)
+                if(lat.isFinite() && lon.isFinite()) points+=lat to lon
             }
-            RoutePlan(points,route.optDouble("distance"),route.optDouble("duration"),instructions)
+            if(points.size<2) null else Candidate(points,item.optDouble("distance",Double.MAX_VALUE),item.optDouble("duration",Double.MAX_VALUE),item)
         }
+    }
+
+    private suspend fun fetchCandidates(fromLat:Double,fromLon:Double,toLat:Double,toLon:Double,startBearing:Float?,constrained:Boolean):List<Candidate> = withContext(Dispatchers.IO) {
+        val bearingQuery=if(constrained) startBearing?.takeIf { it.isFinite() }?.let { "&bearings=${((it.toInt()%360)+360)%360},75;" } ?: "" else ""
+        val url="https://router.project-osrm.org/route/v1/driving/$fromLon,$fromLat;$toLon,$toLat?overview=full&geometries=geojson&steps=true&alternatives=3&continue_straight=false${bearingQuery}"
+        val request=Request.Builder().url(url).header("User-Agent","Hamed-AI-Delivery/0.3").build()
+        client.newCall(request).execute().use { response ->
+            if(!response.isSuccessful) emptyList()
+            else parseCandidates(JSONObject(response.body?.string() ?: "{}"))
+        }
+    }
+
+    suspend fun route(fromLat:Double,fromLon:Double,toLat:Double,toLon:Double,english:Boolean=false,startBearing:Float?=null):RoutePlan=withContext(Dispatchers.IO) {
+        // First request respects a reliable forward heading. If that over-constrains a junction,
+        // retry without a bearing so the router can discover a different legal road approach.
+        var candidates=fetchCandidates(fromLat,fromLon,toLat,toLon,startBearing,true)
+        fun forward(items:List<Candidate>):List<Candidate> = items.filter { candidate ->
+            if(startBearing==null || candidate.coordinates.size<2) true
+            else isForwardDeparture(bearingBetween(candidate.coordinates[0],candidate.coordinates[1]),startBearing)
+        }
+        var usable=forward(candidates)
+        if(usable.isEmpty()) {
+            candidates=fetchCandidates(fromLat,fromLon,toLat,toLon,null,false)
+            usable=forward(candidates)
+        }
+        if(usable.isEmpty()) error("تعذر العثور على مسار أمامي صالح؛ حاول تحديث الموقع أو إعادة المحاولة")
+        val ranked=usable.sortedBy { it.duration }
+        val chosen=ranked.first()
+        val alternatives=ranked.drop(1).take(3).map { RouteAlternative(it.coordinates,it.distance,it.duration) }
+        val instructions=mutableListOf<RouteInstruction>()
+        val steps=chosen.json.optJSONArray("legs")?.optJSONObject(0)?.optJSONArray("steps")
+        if(steps!=null) for(i in 0 until steps.length()) {
+            val step=steps.getJSONObject(i)
+            val maneuver=step.optJSONObject("maneuver") ?: continue
+            val location=maneuver.optJSONArray("location") ?: continue
+            val lon=location.optDouble(0);val lat=location.optDouble(1)
+            val road=step.optString("name").takeIf { it.isNotBlank() }
+            val type=maneuver.optString("type")
+            val modifier=maneuver.optString("modifier")
+            val phrase=if(english) when(type) {
+                "depart" -> "Head out"; "arrive" -> "You have arrived"
+                "turn" -> when(modifier) { "left","sharp left","slight left" -> "Turn left"; "right","sharp right","slight right" -> "Turn right"; "uturn" -> "Make a U-turn"; else -> "Change direction" }
+                "roundabout","rotary" -> "Enter the roundabout"; "merge" -> "Merge onto the road"
+                "fork" -> if(modifier.contains("left")) "Keep left at the fork" else "Keep right at the fork"
+                "on ramp" -> "Take the ramp"; "off ramp" -> "Take the exit ramp"
+                "end of road" -> if(modifier.contains("left")) "Turn left at the end of the road" else "Turn right at the end of the road"
+                "new name","continue" -> "Continue straight"; else -> "Continue straight"
+            } else when(type) {
+                "depart" -> "ابدأ السير"; "arrive" -> "وصلت إلى وجهتك"
+                "turn" -> when(modifier) { "left","sharp left","slight left" -> "انعطف يساراً"; "right","sharp right","slight right" -> "انعطف يميناً"; "uturn" -> "استدر للخلف"; else -> "غيّر اتجاهك" }
+                "roundabout","rotary" -> "ادخل الدوار"; "merge" -> "اندمج مع الطريق"
+                "fork" -> if(modifier.contains("left")) "التزم بالفرع الأيسر" else "التزم بالفرع الأيمن"
+                "on ramp" -> "اسلك المنحدر"; "off ramp" -> "اخرج من المنحدر"
+                "end of road" -> if(modifier.contains("left")) "عند نهاية الطريق انعطف يساراً" else "عند نهاية الطريق انعطف يميناً"
+                "new name","continue" -> "واصل السير"; else -> "واصل السير"
+            }
+            val text=if(road!=null && type!="arrive") phrase+" "+(if(english) "toward " else "باتجاه ")+road else phrase
+            instructions += RouteInstruction(text,lat,lon,nearestRouteIndex(chosen.coordinates,lat,lon))
+        }
+        RoutePlan(chosen.coordinates,chosen.distance,chosen.duration,instructions,alternatives)
     }
 }
 

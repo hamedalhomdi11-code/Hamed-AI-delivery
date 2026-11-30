@@ -28,6 +28,7 @@ class LocationTrackingService : Service() {
 
     private var locationManager: LocationManager? = null
     private var listener: LocationListener? = null
+    private val gpsFilter = GpsMotionFilter()
 
     override fun onCreate() {
         super.onCreate()
@@ -77,23 +78,27 @@ class LocationTrackingService : Service() {
         if (provider == null) { stopSelf(); return }
         val callback = object : LocationListener {
             override fun onLocationChanged(location: Location) {
+                val filtered = gpsFilter.update(location.latitude,location.longitude,if(location.hasAccuracy()) location.accuracy else 50f,location.time,if(location.hasBearing()) location.bearing else null,if(location.hasSpeed()) location.speed else null) ?: return
                 val prefs = getSharedPreferences("driver_core_location", Context.MODE_PRIVATE)
                 prefs.edit()
-                    .putString("lat", location.latitude.toString())
-                    .putString("lon", location.longitude.toString())
-                    .putFloat("accuracy", location.accuracy)
-                    .putLong("time", location.time)
-                    .putFloat("bearing", if(location.hasBearing()) location.bearing else 0f)
-                    .putBoolean("has_bearing", location.hasBearing())
+                    .putString("lat", filtered.latitude.toString())
+                    .putString("lon", filtered.longitude.toString())
+                    .putFloat("accuracy", filtered.accuracy)
+                    .putFloat("speed", filtered.speed)
+                    .putLong("time", filtered.timeMillis)
+                    .putFloat("bearing", filtered.bearing)
+                    .putBoolean("has_bearing", true)
                     .putBoolean("tracking_active", true)
                     .apply()
                 sendBroadcast(Intent(ACTION_LOCATION).setPackage(packageName)
-                    .putExtra("lat", location.latitude)
-                    .putExtra("lon", location.longitude)
-                    .putExtra("accuracy", location.accuracy)
-                    .putExtra("time", location.time)
-                    .putExtra("bearing", if(location.hasBearing()) location.bearing else 0f)
-                    .putExtra("has_bearing", location.hasBearing()))
+                    .putExtra("lat", filtered.latitude)
+                    .putExtra("lon", filtered.longitude)
+                    .putExtra("accuracy", filtered.accuracy)
+                    .putExtra("speed", filtered.speed)
+                    .putExtra("time", filtered.timeMillis)
+                    .putExtra("bearing", filtered.bearing)
+                    .putExtra("speed", filtered.speed)
+                    .putExtra("has_bearing", true))
             }
             override fun onProviderDisabled(provider: String) {}
             override fun onProviderEnabled(provider: String) {}
