@@ -287,12 +287,12 @@ private fun HamedDriverApp() {
     val currentSpeed=gpsFix?.speed ?: 0f
     val rawHeading=route?.let { adaptiveRouteBearing(it.coordinates,predictedDisplayDistance,currentSpeed,gpsFix?.bearing ?: 0f) } ?: (gpsFix?.bearing ?: 0f)
     var headingTarget by remember { mutableFloatStateOf(rawHeading) }
-    LaunchedEffect(rawHeading) {
+    var headingDuration by remember { mutableIntStateOf(420) }
+    LaunchedEffect(rawHeading,currentSpeed) {
         val delta=((rawHeading-headingTarget+540f)%360f)-180f
+        headingDuration=adaptiveHeadingTransitionMillis(currentSpeed,kotlin.math.abs(delta))
         headingTarget += delta
     }
-    val headingDelta=abs(((headingTarget-rawHeading+540f)%360f)-180f)
-    val headingDuration=adaptiveHeadingTransitionMillis(currentSpeed,headingDelta)
     // The same speed-adaptive heading drives the arrow and camera; no multi-second lag.
     val smoothHeading by animateFloatAsState(
         targetValue=headingTarget,
