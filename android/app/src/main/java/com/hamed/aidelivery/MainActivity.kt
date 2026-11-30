@@ -28,6 +28,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -283,15 +284,21 @@ private fun HamedDriverApp() {
     val interpolatedGpsLongitude by animateFloatAsState(targetValue=gpsLongitudeTarget,animationSpec=tween(700),label="gps-interpolation-longitude")
     val smoothLatitude=(displayedRoutePoint?.first ?: interpolatedGpsLatitude.toDouble()).toFloat()
     val smoothLongitude=(displayedRoutePoint?.second ?: interpolatedGpsLongitude.toDouble()).toFloat()
-    val turnLookAheadMeters=((gpsFix?.speed ?: 0f).coerceAtLeast(0f)*0.5f).coerceIn(1.0f,10.0f)
-    val rawHeading=route?.let { routeBearingAtDistance(it.coordinates,predictedDisplayDistance+turnLookAheadMeters,gpsFix?.bearing ?: 0f) } ?: (gpsFix?.bearing ?: 0f)
+    val currentSpeed=gpsFix?.speed ?: 0f
+    val rawHeading=route?.let { adaptiveRouteBearing(it.coordinates,predictedDisplayDistance,currentSpeed,gpsFix?.bearing ?: 0f) } ?: (gpsFix?.bearing ?: 0f)
     var headingTarget by remember { mutableFloatStateOf(rawHeading) }
     LaunchedEffect(rawHeading) {
         val delta=((rawHeading-headingTarget+540f)%360f)-180f
         headingTarget += delta
     }
-    // Rotation starts only when the animated arrow enters the next segment.
-    val smoothHeading by animateFloatAsState(targetValue=headingTarget,animationSpec=tween(2300,easing=LinearEasing),label="smooth-driver-heading")
+    val headingDelta=abs(((headingTarget-rawHeading+540f)%360f)-180f)
+    val headingDuration=adaptiveHeadingTransitionMillis(currentSpeed,headingDelta)
+    // The same speed-adaptive heading drives the arrow and camera; no multi-second lag.
+    val smoothHeading by animateFloatAsState(
+        targetValue=headingTarget,
+        animationSpec=tween(headingDuration,easing=FastOutSlowInEasing),
+        label="smooth-driver-heading"
+    )
 
 
     DisposableEffect(context) {
@@ -619,13 +626,10 @@ private fun HamedDriverApp() {
                     }
                     if(route!=null && !followMe) Column(Modifier.align(Alignment.BottomEnd).padding(end=12.dp,bottom=172.dp)) {
                         GlowButton("◎",if(arabic) "إعادة التوسيط" else "Resume navigation") {
-                            val loc=DriverLocation.current
-                            if(loc!=null) {
+                            if(DriverLocation.current!=null) {
+                                // Re-enable the single follow controller. Avoid a competing 1.2s
+                                // animateCamera call while the live GPS/heading synchronizer runs.
                                 followMe=true
-                                map?.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.newCameraPosition(
-                                    CameraPosition.Builder().target(LatLng(smoothLatitude.toDouble(),smoothLongitude.toDouble()))
-                                        .zoom(17.4).tilt(52.0).bearing(smoothHeading.toDouble()).build()
-                                ),1200)
                             }
                         }
                     }
