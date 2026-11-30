@@ -598,7 +598,7 @@ class ContinuousNavigationMotion {
         val progress=(elapsed/correctionDurationSeconds).coerceIn(0.0,1.0)
         val eased=progress*progress*(3.0-2.0*progress)
         val distance=anchorDistance+anchorSpeed*elapsed+distanceCorrection*eased
-        val heading=((anchorHeading+headingCorrection*eased)%360f+360f)%360f
+        val heading=(((anchorHeading.toDouble()+headingCorrection.toDouble()*eased)%360.0+360.0)%360.0).toFloat()
         return ContinuousMotionFrame(distance.coerceAtLeast(0.0),heading)
     }
 }
