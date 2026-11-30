@@ -421,7 +421,6 @@ private fun HamedDriverApp() {
         if(!force && lastClusterRefreshAt>0L && moved<100.0 && now-lastClusterRefreshAt<30_000L) return
         lastClusterRefreshAt=now;lastClusterRefreshLat=loc.latitude;lastClusterRefreshLon=loc.longitude
         clusters=DriverDatabase.restaurantClusters(loc.latitude,loc.longitude,excluded+additionalExcluded)
-        val now=System.currentTimeMillis()
         if(workActive && !orderActive && autoMode) {
             val best=clusters.firstOrNull()
             val old=target
@@ -657,13 +656,14 @@ private fun HamedDriverApp() {
                                 updateClusterSource(m,if(orderActive || !workActive) emptyList() else clusters,DriverLocation.current,3000.0)
                                 updateUserSource(m,DriverLocation.current,DriverLocation.current?.bearing ?: 0f)
                                 updateDestinationSource(m,target)
-                                route?.let { updateRouteSources(m,it,predictedDisplayDistance,target) }
+                                route?.let { updateRouteSources(m,it,predictedDisplayDistance,target,routeMotionPath) }
                             }
                         }
                     }
                     LaunchedEffect(clusters,map,DriverLocation.current,orderActive,workActive) { map?.let { updateClusterSource(it,if(orderActive || !workActive) emptyList() else clusters,DriverLocation.current,3000.0) } }
                     LaunchedEffect(target,map) { map?.let { updateDestinationSource(it,target) } }
-                    LaunchedEffect(route,map,routeGeometryFrame,orderActive,workActive,externalNavigationActive) { map?.let { m -> if(route!=null && (workActive || orderActive || externalNavigationActive)) updateRouteSources(m,route!!,predictedDisplayDistance,target,routeMotionPath) else clearRouteSources(m) } }
+                    LaunchedEffect(route,map,routeGeometryFrame,orderActive,workActive,externalNavigationActive) { map?.let { m -> if(route!=null && (workActive || orderActive || externalNavigationActive)) updateRouteSources(m,route!!,predictedDisplayDistance,target,routeMotionPath,includeStatic=false) else clearRouteSources(m) } }
+                    LaunchedEffect(route,map,target,mapStyleDarkMode,orderActive,workActive,externalNavigationActive) { map?.let { m -> if(route!=null && (workActive || orderActive || externalNavigationActive)) updateRouteSources(m,route!!,predictedDisplayDistance,target,routeMotionPath,includeProgress=false) } }
 
                     Column(Modifier.align(Alignment.TopEnd).padding(12.dp),verticalArrangement=Arrangement.spacedBy(9.dp),horizontalAlignment=Alignment.End) {
                         if(workActive && !orderActive) GlowButton("⇄",if(arabic) "تبديل التجمع" else "Switch hotspot") {
@@ -1118,10 +1118,29 @@ private fun clearRouteSources(map:MapLibreMap) {
     map.style?.getSourceAs<GeoJsonSource>("hamed-maneuvers")?.setGeoJson(empty)
 }
 
-private fun updateRouteSources(map:MapLibreMap,route:RoutePlan,progressMeters:Double,destination:RestaurantCluster?=null,motionPath:RouteMotionPath?=null) {
+private fun updateRouteSources(
+    map:MapLibreMap,
+    route:RoutePlan,
+    progressMeters:Double,
+    destination:RestaurantCluster?=null,
+    motionPath:RouteMotionPath?=null,
+    includeProgress:Boolean=true,
+    includeStatic:Boolean=true
+) {
     val points=route.coordinates
     if(points.size<2) { clearRouteSources(map);return }
-    val (done,left)=motionPath?.splitAtDistance(progressMeters) ?: splitRouteGeometryAtDistance(points,progressMeters)
+    if(includeProgress) {
+        val (done,left)=motionPath?.splitAtDistance(progressMeters) ?: splitRouteGeometryAtDistance(points,progressMeters)
+        fun lineCollection(items:List<Pair<Double,Double>>):String {
+            if(items.size<2) return """{"type":"FeatureCollection","features":[]}"""
+            val coords=JSONArray();items.forEach{coords.put(JSONArray().put(it.second).put(it.first))}
+            val feature=JSONObject().put("type","Feature").put("geometry",JSONObject().put("type","LineString").put("coordinates",coords)).put("properties",JSONObject())
+            return JSONObject().put("type","FeatureCollection").put("features",JSONArray().put(feature)).toString()
+        }
+        map.style?.getSourceAs<GeoJsonSource>("hamed-done")?.setGeoJson(lineCollection(done))
+        map.style?.getSourceAs<GeoJsonSource>("hamed-left")?.setGeoJson(lineCollection(left))
+    }
+    if(!includeStatic) return
     val progress=motionPath?.progressAtDistance(progressMeters) ?: routeProgressAtDistance(points,progressMeters)
     fun feature(items:List<Pair<Double,Double>>):JSONObject? {
         if(items.size<2) return null
@@ -1132,8 +1151,6 @@ private fun updateRouteSources(map:MapLibreMap,route:RoutePlan,progressMeters:Do
         val f=feature(items) ?: return """{"type":"FeatureCollection","features":[]}"""
         return JSONObject().put("type","FeatureCollection").put("features",JSONArray().put(f)).toString()
     }
-    map.style?.getSourceAs<GeoJsonSource>("hamed-done")?.setGeoJson(collection(done))
-    map.style?.getSourceAs<GeoJsonSource>("hamed-left")?.setGeoJson(collection(left))
     val alternativeFeatures=JSONArray()
     route.alternatives.forEach { alternative -> feature(alternative.coordinates)?.let(alternativeFeatures::put) }
     val alternatives=JSONObject().put("type","FeatureCollection").put("features",alternativeFeatures)
