@@ -216,4 +216,10 @@ class DriverCoreTest {
         assertTrue(upcomingRouteManeuvers(r,routeLengthMeters(points)*.40,180.0).any{it.text=="2"})
     }
 
+    @Test fun themePreferenceSupportsAutomaticAndManualModes() {
+        assertTrue(resolveDarkTheme("auto",5))
+        assertTrue(!resolveDarkTheme("auto",12))
+        assertTrue(resolveDarkTheme("dark",12))
+        assertTrue(!resolveDarkTheme("light",23))
+    }
 }

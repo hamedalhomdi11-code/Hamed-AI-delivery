@@ -358,6 +358,12 @@ fun routeProgressAtDistance(route:List<Pair<Double,Double>>,distanceMeters:Doubl
     return RouteProgress(segment,fraction,d,point,0.0)
 }
 
+fun resolveDarkTheme(mode:String,hour:Int):Boolean = when(mode.lowercase()) {
+    "dark","night" -> true
+    "light","day" -> false
+    else -> hour !in 6..17
+}
+
 /** Visual-only prediction bounded along the actual route polyline. */
 fun predictedRouteDisplayDistance(progressMeters:Double,speedMetersPerSecond:Float,horizonSeconds:Double=0.25):Double {
  val horizon=horizonSeconds.coerceIn(0.0,0.5); val speed=speedMetersPerSecond.coerceIn(0f,45f).toDouble()

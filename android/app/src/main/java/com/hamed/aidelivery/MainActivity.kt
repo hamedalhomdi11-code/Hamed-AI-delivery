@@ -96,13 +96,13 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
 
-private val Night = Color(0xFF06102B)
-private val Deep = Color(0xFF0B1B45)
-private val Blue = Color(0xFF087BFF)
-private val Cyan = Color(0xFF18E6FF)
-private val White = Color(0xFFF5FAFF)
-private val Soft = Color(0xFF9BB7D8)
-private val Lime = Color(0xFF63F5C8)
+private var Night by mutableStateOf(Color(0xFF06102B))
+private var Deep by mutableStateOf(Color(0xFF0B1B45))
+private var Blue by mutableStateOf(Color(0xFF087BFF))
+private var Cyan by mutableStateOf(Color(0xFF18E6FF))
+private var White by mutableStateOf(Color(0xFFF5FAFF))
+private var Soft by mutableStateOf(Color(0xFF9BB7D8))
+private var Lime by mutableStateOf(Color(0xFF63F5C8))
 
 private object SharedIntentState { var url by mutableStateOf<String?>(null) }
 
@@ -196,6 +196,25 @@ private fun HamedDriverApp() {
     val context= LocalContext.current
     val scope= rememberCoroutineScope()
     val prefs= remember { context.getSharedPreferences("driver_core",Context.MODE_PRIVATE) }
+    var themeMode by remember { mutableStateOf(prefs.getString("theme_mode","auto") ?: "auto") }
+    var isDarkTheme by remember { mutableStateOf(true) }
+    var mapStyleDarkMode by remember { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(themeMode) {
+        while(true) {
+            isDarkTheme=resolveDarkTheme(themeMode,java.time.LocalTime.now().hour)
+            if(themeMode!="auto") break
+            kotlinx.coroutines.delay(60_000L)
+        }
+    }
+    LaunchedEffect(isDarkTheme) {
+        if(isDarkTheme) {
+            Night=Color(0xFF06102B);Deep=Color(0xFF0B1B45);Blue=Color(0xFF087BFF)
+            Cyan=Color(0xFF18E6FF);White=Color(0xFFF5FAFF);Soft=Color(0xFF9BB7D8);Lime=Color(0xFF63F5C8)
+        } else {
+            Night=Color(0xFFF1F5FA);Deep=Color(0xFFFFFFFF);Blue=Color(0xFF075FC4)
+            Cyan=Color(0xFF007F91);White=Color(0xFF17263A);Soft=Color(0xFF53657A);Lime=Color(0xFF16845F)
+        }
+    }
     var arabic by remember { mutableStateOf(prefs.getBoolean("arabic",true)) }
     var voiceEnabled by remember { mutableStateOf(prefs.getBoolean("voice_enabled",true)) }
     var places by remember { mutableStateOf(DriverDatabase.all()) }
@@ -373,7 +392,7 @@ private fun HamedDriverApp() {
             .include(LatLng(loc.latitude-0.012,loc.longitude-0.015))
             .build()
         val definition=OfflineTilePyramidRegionDefinition(
-            "https://tiles.openfreemap.org/styles/dark",bounds,10.0,15.0,1.0f
+            if(isDarkTheme) "https://tiles.openfreemap.org/styles/dark" else "https://tiles.openfreemap.org/styles/liberty",bounds,10.0,15.0,1.0f
         )
         val metadata=JSONObject().put("name","Hamed Riyadh courier area").put("createdAt",System.currentTimeMillis()).toString().toByteArray()
         try {
@@ -522,7 +541,7 @@ private fun HamedDriverApp() {
         }
     }
 
-    MaterialTheme(colorScheme=darkColorScheme(primary=Cyan,background=Night,surface=Deep,onPrimary=Night,onBackground=White,onSurface=White)) {
+    MaterialTheme(colorScheme=if(isDarkTheme) darkColorScheme(primary=Cyan,background=Night,surface=Deep,onPrimary=Night,onBackground=White,onSurface=White) else lightColorScheme(primary=Blue,background=Night,surface=Deep,onPrimary=Color.White,onBackground=White,onSurface=White)) {
         Box(Modifier.fillMaxSize().background(Night)) {
             Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
                 HeaderBar(status,dbStats,arabic)
@@ -534,7 +553,8 @@ private fun HamedDriverApp() {
                         mapView.getMapAsync { m ->
                             map=m
                             mapView.post { if(mapView.height>0) m.setPadding(0,(mapView.height*0.24f).toInt(),0,0) }
-                            m.setStyle(Style.Builder().fromUri(if(java.time.LocalTime.now().hour in 6..17) "https://tiles.openfreemap.org/styles/liberty" else "https://tiles.openfreemap.org/styles/dark")) { style ->
+                            m.setStyle(Style.Builder().fromUri(if(isDarkTheme) "https://tiles.openfreemap.org/styles/dark" else "https://tiles.openfreemap.org/styles/liberty")) { style ->
+                                mapStyleDarkMode=isDarkTheme
                                 addMapLayers(style)
                                 val loc=DriverLocation.current
                                 if(loc!=null) m.moveCamera(org.maplibre.android.camera.CameraUpdateFactory.newLatLngZoom(LatLng(loc.latitude,loc.longitude),13.2))
@@ -543,6 +563,20 @@ private fun HamedDriverApp() {
                                 updateUserSource(m,DriverLocation.current,DriverLocation.current?.bearing ?: 0f)
                                 updateDestinationSource(m,target)
                                 route?.let { updateRouteSources(m,it,routeProgressMeters.toDouble()) }
+                            }
+                        }
+                    }
+                    LaunchedEffect(isDarkTheme,map) {
+                        val m=map
+                        if(m!=null && mapStyleDarkMode!=null && mapStyleDarkMode!=isDarkTheme) {
+                            val styleUri=if(isDarkTheme) "https://tiles.openfreemap.org/styles/dark" else "https://tiles.openfreemap.org/styles/liberty"
+                            m.setStyle(Style.Builder().fromUri(styleUri)) { style ->
+                                mapStyleDarkMode=isDarkTheme
+                                addMapLayers(style)
+                                updateClusterSource(m,if(orderActive || !workActive) emptyList() else clusters,DriverLocation.current,3000.0)
+                                updateUserSource(m,DriverLocation.current,smoothHeading)
+                                updateDestinationSource(m,target)
+                                route?.let { updateRouteSources(m,it,routeProgressMeters.toDouble(),target) }
                             }
                         }
                     }
@@ -634,7 +668,8 @@ private fun HamedDriverApp() {
                     },
                     onAuto={autoMode=it;prefs.edit().putBoolean("auto_mode",it).apply();if(it){recalculate()}},
                     onDatabaseInfo={ status="قاعدة الرياض مثبتة: ${dbStats.totalRecords} سجل · ${dbStats.activePlaces} موقع · ${dbStats.restaurants} مطعم · ${dbStats.compactHotspots} تجمع" },
-                    arabic=arabic,voiceEnabled=voiceEnabled,onLanguage={arabic=it;prefs.edit().putBoolean("arabic",it).apply();speechEngine?.language=if(it) Locale("ar","SA") else Locale.US;target?.let { dest -> lastRouteAttempt=0L;route=null;requestRoute(dest) }},onVoice={voiceEnabled=it;prefs.edit().putBoolean("voice_enabled",it).apply();if(!it) speechEngine?.stop()}
+                    arabic=arabic,voiceEnabled=voiceEnabled,onLanguage={arabic=it;prefs.edit().putBoolean("arabic",it).apply();speechEngine?.language=if(it) Locale("ar","SA") else Locale.US;target?.let { dest -> lastRouteAttempt=0L;route=null;requestRoute(dest) }},onVoice={voiceEnabled=it;prefs.edit().putBoolean("voice_enabled",it).apply();if(!it) speechEngine?.stop()},
+                    themeMode=themeMode,onThemeMode={ val next=when(themeMode) { "auto" -> "dark"; "dark" -> "light"; else -> "auto" };themeMode=next;prefs.edit().putString("theme_mode",next).apply() }
                 )
                 Text("OpenFreeMap · © OpenStreetMap contributors · Overture Maps Foundation · ODbL",color=Soft.copy(alpha=.7f),fontSize=9.sp,modifier=Modifier.fillMaxWidth().padding(bottom=4.dp),textAlign=androidx.compose.ui.text.style.TextAlign.Center)
             }
@@ -798,7 +833,8 @@ private fun comicEnglish(instruction:String):String {
     tracking:Boolean,auto:Boolean,busy:Boolean,workActive:Boolean,orderActive:Boolean,
     onStartWork:()->Unit,onStopWork:()->Unit,onOrder:()->Unit,onDelivered:()->Unit,
     onManualSwitch:()->Unit,onAuto:(Boolean)->Unit,onDatabaseInfo:()->Unit,
-    arabic:Boolean,voiceEnabled:Boolean,onLanguage:(Boolean)->Unit,onVoice:(Boolean)->Unit
+    arabic:Boolean,voiceEnabled:Boolean,onLanguage:(Boolean)->Unit,onVoice:(Boolean)->Unit,
+    themeMode:String,onThemeMode:()->Unit
 ) {
     var expanded by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().background(Night).padding(horizontal=8.dp,vertical=5.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
@@ -857,6 +893,15 @@ private fun comicEnglish(instruction:String):String {
                     }
                     OutlinedButton(onClick=onDatabaseInfo,modifier=Modifier.weight(1f),shape=RoundedCornerShape(9.dp),contentPadding=PaddingValues(horizontal=3.dp,vertical=4.dp)) {
                         Text(if(arabic) "قاعدة الرياض" else "Riyadh DB",fontSize=9.sp,maxLines=1)
+                    }
+                }
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End) {
+                    OutlinedButton(onClick=onThemeMode,modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(9.dp),contentPadding=PaddingValues(horizontal=8.dp,vertical=5.dp)) {
+                        Text(
+                            if(arabic) "المظهر: "+when(themeMode) { "dark" -> "ليلي"; "light" -> "نهاري"; else -> "تلقائي" }
+                            else "Theme: "+when(themeMode) { "dark" -> "Dark"; "light" -> "Light"; else -> "Automatic" },
+                            color=Cyan,fontSize=10.sp
+                        )
                     }
                 }
             }
