@@ -532,13 +532,28 @@ private fun HamedDriverApp() {
                     LaunchedEffect(route,map,routeProgressMeters,orderActive,workActive,externalNavigationActive) { map?.let { m -> if(route!=null && (workActive || orderActive || externalNavigationActive)) updateRouteSources(m,route!!,routeProgressMeters.toDouble()) else clearRouteSources(m) } }
 
                     Column(Modifier.align(Alignment.TopEnd).padding(12.dp),verticalArrangement=Arrangement.spacedBy(9.dp),horizontalAlignment=Alignment.End) {
+                        if(workActive && !orderActive) GlowButton("⇄",if(arabic) "تبديل التجمع" else "Switch hotspot") {
+                            routeRequestToken+=1;busy=false
+                            val current=target
+                            if(current!=null) {
+                                excludedUntil=excludedUntil+(current.id to (System.currentTimeMillis()+CourierRules.MANUAL_EXCLUSION_MS))
+                                prefs.edit().putString("excluded_until",JSONObject(excludedUntil.mapValues { e -> e.value.toString() }).toString()).apply()
+                            }
+                            target=null;route=null;targetArrivalAt=0L
+                            status=if(arabic) "تم استبعاد التجمع السابق 10 دقائق؛ جارٍ اختيار بديل" else "Previous hotspot excluded for 10 minutes; finding another"
+                            recalculate(current?.let { setOf(it.id) } ?: emptySet())
+                        }
                         GlowButton("◎",if(arabic) "موقعي" else "My location") {
                             val loc=DriverLocation.current
                             if(loc!=null) { val bearing=route?.let { routeBearing(it.coordinates,routeIndex,loc.bearing) } ?: loc.bearing; map?.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(LatLng(loc.latitude,loc.longitude)).zoom(17.4).tilt(52.0).bearing(bearing.toDouble()).build()),850) }
                             else if(ContextCompat.checkSelfPermission(context,Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED || ContextCompat.checkSelfPermission(context,Manifest.permission.ACCESS_COARSE_LOCATION)==PackageManager.PERMISSION_GRANTED) DriverLocation.start(context)
                             else permission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION))
                         }
-                        if(route!=null && !followMe) GlowButton("◎",if(arabic) "إعادة التوسيط" else "Resume navigation") {
+                        if(!orderActive) GlowButton("⌖",if(arabic) "التجمعات" else "Hotspots") { showPlaces=true }
+                        GlowButton("↓",if(arabic) "حفظ المنطقة" else "Save area") { downloadOfflineArea() }
+                    }
+                    if(route!=null && !followMe) Column(Modifier.align(Alignment.BottomEnd).padding(end=12.dp,bottom=172.dp)) {
+                        GlowButton("◎",if(arabic) "إعادة التوسيط" else "Resume navigation") {
                             val loc=DriverLocation.current
                             if(loc!=null) {
                                 followMe=true
@@ -548,8 +563,6 @@ private fun HamedDriverApp() {
                                 ),1200)
                             }
                         }
-                        if(!orderActive) GlowButton("⌖",if(arabic) "التجمعات" else "Hotspots") { showPlaces=true }
-                        GlowButton("↓",if(arabic) "حفظ المنطقة" else "Save area") { downloadOfflineArea() }
                     }
                     Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                         if(offlineStatus.isNotBlank()) Surface(color=Deep.copy(alpha=.94f),shape=RoundedCornerShape(12.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Cyan.copy(alpha=.35f))) { Text(offlineStatus,color=if(offlineBusy)Cyan else Lime,fontSize=10.sp,modifier=Modifier.padding(horizontal=12.dp,vertical=8.dp)) }

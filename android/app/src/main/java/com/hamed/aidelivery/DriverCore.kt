@@ -84,9 +84,23 @@ object DriverDatabase {
     private fun loadRestaurantClusters(db:SQLiteDatabase):List<RestaurantCluster> {
         val grouped=LinkedHashMap<String,MutableList<FoodPlace>>()
         val metadata=HashMap<String,RiyadhClusterMeta>()
-        val sql="""SELECT c.cluster_id,c.center_latitude,c.center_longitude,c.radius_m,c.district,c.name,
+        val hasPriorityTier=db.rawQuery("PRAGMA table_info(brands)",null).use { cursor ->
+            var found=false
+            while(cursor.moveToNext()) if(cursor.getString(1)=="priority_tier") found=true
+            found
+        }
+        val sql=if(hasPriorityTier) """SELECT c.cluster_id,c.center_latitude,c.center_longitude,c.radius_m,c.district,c.name,
                     p.id,COALESCE(p.name_ar,p.name),p.latitude,p.longitude,p.category,
                     COALESCE(b.priority_tier,3),COALESCE(b.id,'')
+                   FROM food_density_clusters_v3 c
+                   JOIN food_density_cluster_members_v3 m ON m.cluster_id=c.cluster_id
+                   JOIN places p ON p.id=m.place_id
+                   LEFT JOIN brand_place_links bl ON bl.place_id=p.id
+                   LEFT JOIN brands b ON b.id=bl.brand_id
+                   WHERE c.category='restaurant' AND p.is_active=1
+                   ORDER BY c.cluster_id""" else """SELECT c.cluster_id,c.center_latitude,c.center_longitude,c.radius_m,c.district,c.name,
+                    p.id,COALESCE(p.name_ar,p.name),p.latitude,p.longitude,p.category,
+                    3,COALESCE(b.id,'')
                    FROM food_density_clusters_v3 c
                    JOIN food_density_cluster_members_v3 m ON m.cluster_id=c.cluster_id
                    JOIN places p ON p.id=m.place_id
