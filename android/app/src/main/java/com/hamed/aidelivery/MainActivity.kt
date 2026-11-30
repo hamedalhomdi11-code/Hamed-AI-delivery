@@ -494,7 +494,7 @@ private fun HamedDriverApp() {
             kotlinx.coroutines.delay(1000)
         }
     }
-    LaunchedEffect(DriverLocation.current?.latitude,DriverLocation.current?.longitude,voiceEnabled,speechReady) {
+    LaunchedEffect(DriverLocation.current?.latitude,DriverLocation.current?.longitude,routeProgressMeters,gpsFix?.speed,voiceEnabled,speechReady) {
         val loc=DriverLocation.current ?: return@LaunchedEffect
         recalculate()
         route?.let { r ->
@@ -505,7 +505,9 @@ private fun HamedDriverApp() {
             val heading=routeBearingAtDistance(r.coordinates,progress.distanceAlongMeters,if(loc.hasBearing()) loc.bearing else 0f)
 
             val next=r.instructions.firstOrNull { it.atRouteIndex>=routeIndex && it.atRouteIndex>spokenInstructionIndex }
-            if(next!=null && ClusterEngine.distance(loc.latitude,loc.longitude,next.latitude,next.longitude)<260.0) {
+            val distanceAhead=next?.let { routeDistanceToInstruction(r,routeProgressMeters.toDouble(),it) }
+            val voiceLeadMeters=maneuverVoiceLeadMeters(gpsFix?.speed ?: 0f)
+            if(next!=null && distanceAhead!=null && distanceAhead<=voiceLeadMeters) {
                 if(!voiceEnabled) spokenInstructionIndex=next.atRouteIndex
                 else if(speechReady) {
                     val spoken=if(arabic) comicArabic(next.text) else comicEnglish(next.text)
@@ -570,7 +572,7 @@ private fun HamedDriverApp() {
                                 updateClusterSource(m,clusters,DriverLocation.current,3000.0)
                                 updateUserSource(m,DriverLocation.current,DriverLocation.current?.bearing ?: 0f)
                                 updateDestinationSource(m,target)
-                                route?.let { updateRouteSources(m,it,routeProgressMeters.toDouble()) }
+                                route?.let { updateRouteSources(m,it,routeProgressMeters.toDouble(),target) }
                             }
                         }
                     }

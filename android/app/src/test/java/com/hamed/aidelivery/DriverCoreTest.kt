@@ -222,4 +222,16 @@ class DriverCoreTest {
         assertTrue(resolveDarkTheme("dark",12))
         assertTrue(!resolveDarkTheme("light",23))
     }
+    @Test fun voiceLeadDistanceAdaptsToSpeedAndUsesRouteGeometry() {
+        assertEquals(35.0,maneuverVoiceLeadMeters(0f),0.001)
+        assertEquals(80.0,maneuverVoiceLeadMeters(10f),0.001)
+        assertEquals(180.0,maneuverVoiceLeadMeters(45f),0.001)
+        val points=listOf(24.0 to 46.0,24.001 to 46.0,24.001 to 46.001)
+        val route=RoutePlan(points,routeLengthMeters(points),60.0,listOf(RouteInstruction("turn",24.001,46.001,2)))
+        val distance=routeDistanceToInstruction(route,50.0,route.instructions.first())
+        assertNotNull(distance)
+        assertTrue(distance!!>150.0)
+        assertEquals(null,routeDistanceToInstruction(route,0.0,RouteInstruction("bad",0.0,0.0,99)))
+    }
+
 }

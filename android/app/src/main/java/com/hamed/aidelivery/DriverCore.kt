@@ -358,6 +358,17 @@ fun routeProgressAtDistance(route:List<Pair<Double,Double>>,distanceMeters:Doubl
     return RouteProgress(segment,fraction,d,point,0.0)
 }
 
+fun maneuverVoiceLeadMeters(speedMetersPerSecond:Float):Double =
+    (speedMetersPerSecond.coerceIn(0f,45f).toDouble()*8.0).coerceIn(35.0,180.0)
+
+fun routeDistanceToInstruction(route:RoutePlan,progressMeters:Double,instruction:RouteInstruction):Double? {
+    if(route.coordinates.size<2) return null
+    val cumulative=routeCumulativeDistances(route.coordinates)
+    val index=instruction.atRouteIndex
+    if(index !in cumulative.indices) return null
+    return (cumulative[index]-progressMeters.coerceAtLeast(0.0)).coerceAtLeast(0.0)
+}
+
 fun resolveDarkTheme(mode:String,hour:Int):Boolean = when(mode.lowercase()) {
     "dark","night" -> true
     "light","day" -> false
