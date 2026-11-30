@@ -170,6 +170,27 @@ class DriverCoreTest {
         assertEquals(first.distanceAlongMeters,noisyBehind.distanceAlongMeters,0.01)
     }
 
+    @Test fun completedRouteKeepsEveryRoadVertexAndDoesNotCutAcrossBends() {
+        val route=listOf(
+            24.0 to 46.0,
+            24.001 to 46.0,
+            24.001 to 46.001,
+            24.002 to 46.001
+        )
+        val beforeLastSegment=ClusterEngine.distance(route[0].first,route[0].second,route[1].first,route[1].second)+
+            ClusterEngine.distance(route[1].first,route[1].second,route[2].first,route[2].second)
+        val lastSegment=ClusterEngine.distance(route[2].first,route[2].second,route[3].first,route[3].second)
+        val progressDistance=beforeLastSegment+lastSegment*0.4
+        val (completed,remaining)=splitRouteGeometryAtDistance(route,progressDistance)
+        val expectedPivot=routeProgressAtDistance(route,progressDistance).point
+
+        assertEquals(route.take(3),completed.take(3))
+        assertEquals(expectedPivot,completed.last())
+        assertEquals(expectedPivot,remaining.first())
+        assertEquals(route.drop(3),remaining.drop(1))
+        assertTrue(nearestRouteDistance(completed,expectedPivot.first,expectedPivot.second)<0.1)
+    }
+
     @Test fun routeColourAndArrowCanShareOneExactPolylinePosition() {
         val route=listOf(24.0 to 46.0,24.001 to 46.0,24.002 to 46.001)
         val total=routeLengthMeters(route)

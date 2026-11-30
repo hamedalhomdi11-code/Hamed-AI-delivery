@@ -27,6 +27,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -270,7 +271,7 @@ private fun HamedDriverApp() {
     val gpsFix=DriverLocation.current
     // The arrow and route-colour split share one animated distance along the same polyline.
     val animatedRouteDistance=androidx.compose.runtime.key(routeGeneration) {
-        animateFloatAsState(targetValue=routeProgressMeters,animationSpec=tween(360),label="forward-route-progress").value
+        animateFloatAsState(targetValue=routeProgressMeters,animationSpec=tween(750,easing=LinearEasing),label="forward-route-progress").value
     }
     val predictedDisplayDistance=predictedRouteDisplayDistance(animatedRouteDistance.toDouble(),gpsFix?.speed ?: 0f)
     val displayedRoutePoint=remember(routeGeneration,animatedRouteDistance,gpsFix?.speed) {
@@ -283,7 +284,7 @@ private fun HamedDriverApp() {
     val smoothLatitude=(displayedRoutePoint?.first ?: interpolatedGpsLatitude.toDouble()).toFloat()
     val smoothLongitude=(displayedRoutePoint?.second ?: interpolatedGpsLongitude.toDouble()).toFloat()
     val turnLookAheadMeters=((gpsFix?.speed ?: 0f).coerceAtLeast(0f)*0.5f).coerceIn(1.0f,10.0f)
-    val rawHeading=route?.let { routeBearingAtDistance(it.coordinates,routeProgressMeters.toDouble()+turnLookAheadMeters,gpsFix?.bearing ?: 0f) } ?: (gpsFix?.bearing ?: 0f)
+    val rawHeading=route?.let { routeBearingAtDistance(it.coordinates,predictedDisplayDistance+turnLookAheadMeters,gpsFix?.bearing ?: 0f) } ?: (gpsFix?.bearing ?: 0f)
     var headingTarget by remember { mutableFloatStateOf(rawHeading) }
     LaunchedEffect(rawHeading) {
         val delta=((rawHeading-headingTarget+540f)%360f)-180f
@@ -572,7 +573,7 @@ private fun HamedDriverApp() {
                                 updateClusterSource(m,clusters,DriverLocation.current,3000.0)
                                 updateUserSource(m,DriverLocation.current,DriverLocation.current?.bearing ?: 0f)
                                 updateDestinationSource(m,target)
-                                route?.let { updateRouteSources(m,it,routeProgressMeters.toDouble(),target) }
+                                route?.let { updateRouteSources(m,it,predictedDisplayDistance,target) }
                             }
                         }
                     }
@@ -586,14 +587,14 @@ private fun HamedDriverApp() {
                                 updateClusterSource(m,if(orderActive || !workActive) emptyList() else clusters,DriverLocation.current,3000.0)
                                 updateUserSource(m,DriverLocation.current,smoothHeading)
                                 updateDestinationSource(m,target)
-                                route?.let { updateRouteSources(m,it,routeProgressMeters.toDouble(),target) }
+                                route?.let { updateRouteSources(m,it,predictedDisplayDistance,target) }
                             }
                         }
                     }
                     LaunchedEffect(clusters,map,DriverLocation.current,orderActive,workActive) { map?.let { updateClusterSource(it,if(orderActive || !workActive) emptyList() else clusters,DriverLocation.current,3000.0) } }
                     LaunchedEffect(target,map) { map?.let { updateDestinationSource(it,target) } }
                     LaunchedEffect(smoothLatitude,smoothLongitude,smoothHeading,map,route,routeIndex,DriverLocation.current) { map?.let { m -> val raw=DriverLocation.current; val display=raw?.let { android.location.Location(it).apply { latitude=smoothLatitude.toDouble();longitude=smoothLongitude.toDouble() } }; updateUserSource(m,display,smoothHeading) } }
-                    LaunchedEffect(route,map,routeProgressMeters,orderActive,workActive,externalNavigationActive) { map?.let { m -> if(route!=null && (workActive || orderActive || externalNavigationActive)) updateRouteSources(m,route!!,routeProgressMeters.toDouble(),target) else clearRouteSources(m) } }
+                    LaunchedEffect(route,map,predictedDisplayDistance,orderActive,workActive,externalNavigationActive) { map?.let { m -> if(route!=null && (workActive || orderActive || externalNavigationActive)) updateRouteSources(m,route!!,predictedDisplayDistance,target) else clearRouteSources(m) } }
 
                     Column(Modifier.align(Alignment.TopEnd).padding(12.dp),verticalArrangement=Arrangement.spacedBy(9.dp),horizontalAlignment=Alignment.End) {
                         if(workActive && !orderActive) GlowButton("⇄",if(arabic) "تبديل التجمع" else "Switch hotspot") {
@@ -1052,9 +1053,8 @@ private fun clearRouteSources(map:MapLibreMap) {
 private fun updateRouteSources(map:MapLibreMap,route:RoutePlan,progressMeters:Double,destination:RestaurantCluster?=null) {
     val points=route.coordinates
     if(points.size<2) { clearRouteSources(map);return }
+    val (done,left)=splitRouteGeometryAtDistance(points,progressMeters)
     val progress=routeProgressAtDistance(points,progressMeters)
-    val split=progress.segmentIndex
-    val pivot=progress.point
     fun feature(items:List<Pair<Double,Double>>):JSONObject? {
         if(items.size<2) return null
         val coords=JSONArray();items.forEach{coords.put(JSONArray().put(it.second).put(it.first))}
@@ -1064,8 +1064,6 @@ private fun updateRouteSources(map:MapLibreMap,route:RoutePlan,progressMeters:Do
         val f=feature(items) ?: return """{"type":"FeatureCollection","features":[]}"""
         return JSONObject().put("type","FeatureCollection").put("features",JSONArray().put(f)).toString()
     }
-    val done=points.take(split+1).dropLast(1)+pivot
-    val left=listOf(pivot)+points.drop(split+1)
     map.style?.getSourceAs<GeoJsonSource>("hamed-done")?.setGeoJson(collection(done))
     map.style?.getSourceAs<GeoJsonSource>("hamed-left")?.setGeoJson(collection(left))
     val alternativeFeatures=JSONArray()

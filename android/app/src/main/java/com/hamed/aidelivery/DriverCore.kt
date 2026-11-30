@@ -358,6 +358,19 @@ fun routeProgressAtDistance(route:List<Pair<Double,Double>>,distanceMeters:Doubl
     return RouteProgress(segment,fraction,d,point,0.0)
 }
 
+/** Splits the route without dropping any road vertex behind the moving position. */
+fun splitRouteGeometryAtDistance(
+    route:List<Pair<Double,Double>>,
+    distanceMeters:Double
+):Pair<List<Pair<Double,Double>>,List<Pair<Double,Double>>> {
+    if(route.isEmpty()) return emptyList<Pair<Double,Double>>() to emptyList()
+    if(route.size==1) return route to route
+    val progress=routeProgressAtDistance(route,distanceMeters)
+    val completed=route.take(progress.segmentIndex+1)+progress.point
+    val remaining=listOf(progress.point)+route.drop(progress.segmentIndex+1)
+    return completed to remaining
+}
+
 fun maneuverVoiceLeadMeters(speedMetersPerSecond:Float):Double =
     (speedMetersPerSecond.coerceIn(0f,45f).toDouble()*8.0).coerceIn(35.0,180.0)
 
