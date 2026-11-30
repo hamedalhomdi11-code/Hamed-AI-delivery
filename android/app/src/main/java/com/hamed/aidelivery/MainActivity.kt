@@ -596,9 +596,10 @@ private fun HamedDriverApp() {
             routeProgress=progress
             routeIndex=progress.segmentIndex
             routeProgressMeters=progress.distanceAlongMeters.toFloat()
-            val heading=routeMotionPath?.adaptiveBearing(progress.distanceAlongMeters,loc.speed,if(loc.hasBearing()) loc.bearing else 0f)
-                ?: routeBearingAtDistance(r.coordinates,progress.distanceAlongMeters,if(loc.hasBearing()) loc.bearing else 0f)
-            motionAnimator.updateFix(progress.distanceAlongMeters,loc.speed,heading,System.currentTimeMillis())
+            val motionDistance=matched.distanceAlongMeters
+            val heading=routeMotionPath?.adaptiveBearing(motionDistance,loc.speed,if(loc.hasBearing()) loc.bearing else 0f)
+                ?: routeBearingAtDistance(r.coordinates,motionDistance,if(loc.hasBearing()) loc.bearing else 0f)
+            motionAnimator.updateFix(motionDistance,loc.speed,heading,System.currentTimeMillis())
 
             val next=r.instructions.firstOrNull { it.atRouteIndex>=routeIndex && it.atRouteIndex>spokenInstructionIndex }
             val distanceAhead=next?.let { routeDistanceToInstruction(r,routeProgressMeters.toDouble(),it) }
