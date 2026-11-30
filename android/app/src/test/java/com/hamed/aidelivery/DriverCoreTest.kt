@@ -209,6 +209,35 @@ class DriverCoreTest {
         assertTrue(afterTurn in 80f..100f)
     }
 
+    @Test fun adaptiveCameraHeadingEasesIntoAndOutOfARouteTurn() {
+        val route=listOf(
+            24.0 to 46.0,
+            24.001 to 46.0,
+            24.001 to 46.001
+        )
+        val turnDistance=ClusterEngine.distance(route[0].first,route[0].second,route[1].first,route[1].second)
+        val before=adaptiveRouteBearing(route,turnDistance-8.0,8f)
+        val around=adaptiveRouteBearing(route,turnDistance+1.0,8f)
+        val after=adaptiveRouteBearing(route,turnDistance+18.0,8f)
+        assertTrue(before in 0f..75f)
+        assertTrue(around in 0f..90f)
+        assertTrue(after in 10f..100f)
+        assertTrue(around>=before)
+        assertTrue(after>=around)
+    }
+
+    @Test fun adaptiveCameraHeadingHandlesNorthWrapAndBoundsTurnSpeed() {
+        val route=listOf(
+            24.0 to 46.0,
+            24.001 to 46.00001,
+            24.002 to 46.0
+        )
+        val heading=adaptiveRouteBearing(route,routeLengthMeters(route)*0.5,12f)
+        assertTrue(heading.isFinite() && heading in 0f..360f)
+        assertTrue(adaptiveHeadingTransitionMillis(0f,180f) in 280..650)
+        assertTrue(adaptiveHeadingTransitionMillis(35f,15f) in 280..650)
+    }
+
     @Test fun gpsMotionFilterKeepsPositionContinuous() {
         val filter=GpsMotionFilter()
         val a=filter.update(24.7136,46.6753,8f,1_000L,90f,8f)!!
