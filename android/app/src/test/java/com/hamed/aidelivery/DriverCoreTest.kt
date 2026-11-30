@@ -177,8 +177,10 @@ class DriverCoreTest {
             24.001 to 46.001,
             24.002 to 46.001
         )
-        val cumulative=routeCumulativeDistances(route)
-        val progressDistance=cumulative[2]+(cumulative[3]-cumulative[2])*0.4
+        val beforeLastSegment=ClusterEngine.distance(route[0].first,route[0].second,route[1].first,route[1].second)+
+            ClusterEngine.distance(route[1].first,route[1].second,route[2].first,route[2].second)
+        val lastSegment=ClusterEngine.distance(route[2].first,route[2].second,route[3].first,route[3].second)
+        val progressDistance=beforeLastSegment+lastSegment*0.4
         val (completed,remaining)=splitRouteGeometryAtDistance(route,progressDistance)
         val expectedPivot=routeProgressAtDistance(route,progressDistance).point
 
