@@ -177,6 +177,9 @@ object RiyadhFoodSource {
 
 data class FilteredGpsFix(val latitude:Double,val longitude:Double,val bearing:Float,val speed:Float,val accuracy:Float,val timeMillis:Long)
 
+/** Signed shortest turn from one compass heading to another, in [-180, 180]. */
+fun shortestHeadingDelta(from:Float,to:Float):Float = ((to-from+540f)%360f)-180f
+
 /** Rejects implausible GPS jumps, predicts short motion, and smoothly corrects toward each accepted fix. */
 class GpsMotionFilter {
     private var initialized=false
@@ -187,6 +190,13 @@ class GpsMotionFilter {
     private var lastTime=0L
     private var lastRawLat=0.0
     private var lastRawLon=0.0
+    private var compassBearing:Float?=null
+    private var compassTimestamp=0L
+
+    /** Feed Android's rotation-vector heading; stale readings are ignored automatically. */
+    @Synchronized fun setCompassHeading(heading:Float,timeMillis:Long) {
+        if(heading.isFinite()) { compassBearing=(heading%360f+360f)%360f; compassTimestamp=timeMillis }
+    }
 
     @Synchronized fun update(rawLatitude:Double,rawLongitude:Double,accuracy:Float,timeMillis:Long,rawBearing:Float?=null,rawSpeed:Float?=null):FilteredGpsFix? {
         if(!rawLatitude.isFinite() || !rawLongitude.isFinite() || rawLatitude !in -90.0..90.0 || rawLongitude !in -180.0..180.0) return null
@@ -210,7 +220,10 @@ class GpsMotionFilter {
         val displacementSpeed=(measured/elapsed).coerceIn(0.0,45.0).toFloat()
         val reportedSpeed=rawSpeed?.takeIf { it.isFinite() && it>0.6f }
         val derivedSpeed=(reportedSpeed ?: displacementSpeed).coerceIn(0f,45f)
-        val measuredBearing=if(rawBearing!=null && derivedSpeed>1.2f) rawBearing else bearingBetweenGps(lastRawLat,lastRawLon,rawLatitude,rawLongitude)
+        val gpsCourse=if(rawBearing!=null && derivedSpeed>1.2f) rawBearing else bearingBetweenGps(lastRawLat,lastRawLon,rawLatitude,rawLongitude)
+        val freshCompass=compassBearing?.takeIf { timeMillis>=compassTimestamp && timeMillis-compassTimestamp<=2500L }
+        val usingCompass=freshCompass!=null && derivedSpeed<2.8f
+        val measuredBearing=if(usingCompass) freshCompass!! else gpsCourse
         val predicted=if(elapsed<=2.0 && speed>0.65f) projectGps(latitude,longitude,bearing,speed*elapsed) else latitude to longitude
         val residual=ClusterEngine.distance(predicted.first,predicted.second,rawLatitude,rawLongitude)
         val accuracyBand=accuracy.coerceIn(4f,35f).toDouble()
@@ -228,8 +241,8 @@ class GpsMotionFilter {
             latitude=predicted.first
             longitude=predicted.second
         }
-        val headingDelta=((measuredBearing-bearing+540f)%360f)-180f
-        val headingWeight=if(derivedSpeed>2f) 0.16f else 0.08f
+        val headingDelta=shortestHeadingDelta(bearing,measuredBearing)
+        val headingWeight=if(usingCompass) 0.20f else if(derivedSpeed>2f) 0.16f else 0.08f
         bearing=(bearing+headingDelta*headingWeight+360f)%360f
         speed=(speed*0.72f+derivedSpeed*0.28f).coerceIn(0f,45f)
         lastRawLat=rawLatitude;lastRawLon=rawLongitude;lastTime=timeMillis
